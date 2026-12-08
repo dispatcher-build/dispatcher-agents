@@ -1,0 +1,42 @@
+{
+  "id": "notebook",
+  "name": "Notebook",
+  "kind": "app",
+  "version": 1,
+  "runtime": "python",
+  "entrypoint": "main.py",
+  "base_image": "dispatchkit-agent:latest",
+  "tick_interval": 60.0,
+  "api_port": 8080,
+  "chat_enabled": true,
+  "commands": [
+    {
+      "name": "list",
+      "description": "Open tasks in every tab, soonest due first",
+      "template": "list"
+    }
+  ],
+  "resources": {
+    "cpu_limit": 0.25,
+    "memory_limit_mb": 512
+  },
+  "env_vars": {
+    "LLM_DISABLED": "1"
+  },
+  "goal": "A notebook on your map: your own tabs, each a page of headings, tasks with due dates, bullets and text. The page saves every change as you make it, so the worker never has to be running.",
+  "ai_enabled": false,
+  "coordination": {
+    "event_bus_url": null,
+    "publishes": [],
+    "subscribes": []
+  },
+  "tags": [
+    "notes",
+    "tasks",
+    "goals",
+    "productivity"
+  ],
+  "schedule": {
+    "mode": "on_demand"
+  }
+}

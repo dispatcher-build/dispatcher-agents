@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notebook</title>
+<style>
+  :root { --bg:#0a0b0d; --panel:#111316; --inset:#0c0d10; --bg-hover:#1a1d22; --border:#22252b; --border-strong:#343944; --text:#e6e6e6; --dim:#9298a3; --faint:#646a75; --err:#ff6b6b; --accent:#6b8afd; --accent-ink:#ffffff; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:8px 4px 24px; background:var(--bg); color:var(--text); font:15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  .wrap { max-width:760px; margin:0 auto; min-height:360px; }
+
+  .tabs { display:flex; align-items:center; gap:2px; border-bottom:1px solid var(--border); overflow-x:auto; scrollbar-width:none; }
+  .tabs::-webkit-scrollbar { display:none; }
+  .tab { flex:none; border:none; background:none; padding:9px 14px; margin-bottom:-1px; border-bottom:2px solid transparent; color:var(--dim); font-weight:550; white-space:nowrap; }
+  .tab:hover { color:var(--text); }
+  .tab.on { color:var(--text); border-bottom-color:var(--accent); }
+  .tab i { font-style:normal; margin-left:6px; font-size:12px; font-weight:500; color:var(--faint); }
+  .tab input { width:120px; border:none; outline:none; background:var(--inset); color:var(--text); font:inherit; border-radius:4px; padding:0 4px; }
+  .tab-btn { flex:none; border:none; background:none; color:var(--faint); padding:6px 10px; font-size:17px; line-height:1; border-radius:6px; }
+  .tab-btn:hover { color:var(--text); background:var(--bg-hover); }
+  .tabs .spacer { flex:1; }
+  .tab-btn[data-act="tab-menu"] { position:sticky; right:0; background:var(--bg); }
+
+  .doc { padding:18px 0 6px; min-height:220px; }
+  .blk { position:relative; display:flex; align-items:flex-start; gap:8px; padding:3px 0 3px 30px; border-radius:6px; }
+  .grip { position:absolute; left:0; top:3px; width:24px; height:24px; border:none; background:none; border-radius:5px; color:var(--faint); font-size:13px; line-height:1; opacity:0; }
+  .blk:hover .grip, .blk:focus-within .grip { opacity:1; }
+  .grip:hover { background:var(--bg-hover); color:var(--text); }
+  .grip { cursor:grab; touch-action:none; }
+  .dragging { opacity:.35; }
+  .blk.drop-before { box-shadow:inset 0 2px 0 var(--accent); }
+  .blk.drop-after { box-shadow:inset 0 -2px 0 var(--accent); }
+  .tab.drop-before { box-shadow:inset 2px 0 0 var(--accent); }
+  .tab.drop-after { box-shadow:inset -2px 0 0 var(--accent); }
+  .sorting, .sorting * { cursor:grabbing !important; user-select:none; }
+  @media (hover:none) { .grip { opacity:1; } }
+  .text { flex:1; min-width:0; outline:none; white-space:pre-wrap; overflow-wrap:anywhere; cursor:text; min-height:1.55em; }
+  .text:empty::before { content:attr(data-ph); color:var(--faint); pointer-events:none; }
+  .t-text .text:empty:not(:focus)::before { content:''; }
+  .blk:only-child .text:empty::before { content:attr(data-ph); }
+  .t-h { margin-top:14px; }
+  .t-h:first-child { margin-top:0; }
+  .t-h .text { font-size:20px; font-weight:650; letter-spacing:-.01em; line-height:1.3; }
+  .t-h .grip { top:5px; }
+  .mark { flex:none; width:20px; display:grid; place-items:center; height:1.55em; color:var(--dim); }
+  .check { width:18px; height:18px; border-radius:50%; border:1.5px solid var(--border-strong); background:none; padding:0; display:grid; place-items:center; transition:background .12s, border-color .12s; }
+  .check:hover { border-color:var(--accent); }
+  .check svg { width:10px; height:10px; opacity:0; color:var(--accent-ink); }
+  .done .check { background:var(--accent); border-color:var(--accent); }
+  .done .check svg { opacity:1; }
+  .done .text { color:var(--faint); text-decoration:line-through; }
+
+  .due { flex:none; border:none; background:none; padding:1px 8px; border-radius:20px; font-size:12.5px; color:var(--faint); white-space:nowrap; margin-top:2px; opacity:0; }
+  .due.set { opacity:1; color:var(--dim); background:var(--bg-hover); }
+  .due.today { color:var(--accent); }
+  .due.late { color:var(--err); }
+  .blk:hover .due, .blk:focus-within .due { opacity:1; }
+  .due:hover { color:var(--text); }
+  .done .due { opacity:.5; }
+  @media (hover:none) { .due { opacity:1; } }
+  .due-input { flex:none; border:1px solid var(--border-strong); background:var(--inset); color:var(--text); font:inherit; font-size:12.5px; border-radius:6px; padding:1px 6px; color-scheme:light dark; }
+
+  .adders { display:flex; gap:6px; flex-wrap:wrap; padding:10px 0 0 30px; }
+  .adders button { border:1px dashed var(--border-strong); background:none; color:var(--dim); border-radius:8px; padding:5px 11px; font-size:13px; }
+  .adders button:hover { color:var(--text); border-color:var(--accent); border-style:solid; }
+
+  .menu { position:absolute; z-index:10; min-width:170px; background:var(--panel); border:1px solid var(--border-strong); border-radius:10px; padding:5px; box-shadow:0 8px 24px rgba(0,0,0,.25); }
+  .menu button { display:flex; width:100%; align-items:center; gap:8px; border:none; background:none; text-align:left; padding:7px 10px; border-radius:6px; font-size:13.5px; }
+  .menu button:hover { background:var(--bg-hover); }
+  .menu button.on { color:var(--accent); }
+  .menu button.danger { color:var(--err); }
+  .menu hr { border:none; border-top:1px solid var(--border); margin:5px 0; }
+  #status { min-height:18px; margin-top:8px; font-size:12.5px; color:var(--err); text-align:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="tabs" id="tabs"></div>
+  <div class="doc" id="doc"></div>
+  <div class="adders" id="adders">
+    <button data-add="todo">+ Task</button><button data-add="bullet">+ Bullet</button><button data-add="h">+ Heading</button><button data-add="text">+ Text</button>
+  </div>
+  <div id="status"></div>
+</div>
+<div class="menu" id="menu" hidden></div>
+
+<script>
+  const FILE = 'notebook.json'
+  const TYPES = { text: 'Text', h: 'Heading', bullet: 'Bullet', todo: 'Task' }
+  const HINT = { text: 'Write something. Start a line with #, - or [] to change what it is.', h: 'Heading', bullet: 'List item', todo: 'Task' }
+  const TICK = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5l2.5 2.5 4.5-5.5"/></svg>'
+  const $ = (id) => document.getElementById(id)
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]))
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7)
+  const block = (type, text = '', done = false, due = '') => ({ id: newId(), type, text, ...(type === 'todo' ? { done, ...(due ? { due } : {}) } : {}) })
+  const tab = (name, blocks) => ({ id: newId(), name, blocks })
+
+  let book = { tabs: [] }
+  let active = null
+  let renaming = false
+
+  const starter = () => [
+    tab('Tasks', [block('todo')]),
+    tab('Goals', [block('h'), block('todo')]),
+    tab('Notes', [block('text')]),
+  ]
+
+  const upgrade = (saved) => {
+    if (Array.isArray(saved.tabs) && saved.tabs.length) return saved.tabs
+    const todos = saved.todos || [], goals = saved.goals || [], notes = saved.notes || []
+    if (!todos.length && !goals.length && !notes.length) return starter()
+    const noteBlocks = notes.flatMap((n) => {
+      const [first, ...rest] = String(n.text || '').split('\n')
+      return [block('h', first), ...(rest.join('\n').trim() ? [block('text', rest.join('\n').trim())] : [])]
+    })
+    return [
+      tab('Tasks', todos.length ? todos.map((t) => block('todo', t.text, !!t.done)) : [block('todo')]),
+      tab('Goals', goals.length ? goals.flatMap((g) => [block('h', g.text), ...(g.steps || []).map((s) => block('todo', s.text, !!s.done))]) : [block('h'), block('todo')]),
+      tab('Notes', noteBlocks.length ? noteBlocks : [block('text')]),
+    ]
+  }
+
+  const PREV = 'notebook.prev.json'
+  let timer = null
+  let saving = Promise.resolve()
+  let locked = true
+  let stamp = null
+  let loadedText = null
+  let dirty = false
+
+  const stampNow = async () => (await dispatcher.uploads()).find((f) => f.name === FILE)?.modified_at ?? null
+  const lock = (message) => {
+    locked = true
+    clearTimeout(timer)
+    $('doc').innerHTML = ''
+    $('tabs').innerHTML = ''
+    $('adders').hidden = true
+    $('status').innerHTML = `${esc(message)} <button id="reload" style="margin-left:8px;border:1px solid var(--border-strong);background:none;border-radius:6px;padding:2px 10px">Reload</button>`
+    $('reload').onclick = () => load()
+  }
+  const write = async () => {
+    if (locked || !dirty) return
+    dirty = false
+    const text = JSON.stringify(book)
+    if (await stampNow() !== stamp) return lock('This notebook was changed in another window, so nothing more was saved from this one.')
+    if (loadedText) { await dispatcher.upload(new Blob([loadedText], { type: 'application/json' }), PREV); loadedText = null }
+    await dispatcher.upload(new Blob([text], { type: 'application/json' }), FILE)
+    stamp = await stampNow()
+    $('status').textContent = ''
+  }
+  const flush = () => {
+    clearTimeout(timer)
+    saving = saving.then(write).catch((e) => { dirty = true; if (!locked) $('status').textContent = 'Could not save: ' + e.message + '. Your next change will try again.' })
+  }
+  const save = () => {
+    if (locked) return
+    dirty = true
+    clearTimeout(timer)
+    timer = setTimeout(flush, 400)
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush() })
+  addEventListener('pagehide', flush)
+
+  const current = () => book.tabs.find((t) => t.id === active) || book.tabs[0]
+  const openCount = (t) => t.blocks.filter((b) => b.type === 'todo' && !b.done && b.text.trim()).length
+
+  const renderTabs = () => {
+    const cur = current()
+    $('tabs').innerHTML = book.tabs.map((t) => {
+      const n = openCount(t)
+      if (renaming && t === cur) return `<span class="tab on"><input id="rename" maxlength="40" value="${esc(t.name)}"></span>`
+      return `<button class="tab ${t === cur ? 'on' : ''}" data-tab="${t.id}">${esc(t.name)}${n ? `<i>${n}</i>` : ''}</button>`
+    }).join('') + '<button class="tab-btn" data-act="new-tab" title="New tab">+</button><span class="spacer"></span><button class="tab-btn" data-act="tab-menu" title="Tab options">⋯</button>'
+    const input = $('rename')
+    if (input) { input.focus(); input.select() }
+  }
+
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const dueChip = (b) => {
+    if (!b.due) return '<button class="due" data-act="due" tabindex="-1">+ Due date</button>'
+    const today = iso(new Date()), [y, m, d] = b.due.split('-').map(Number)
+    const label = b.due === today ? 'Today' : new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(y === new Date().getFullYear() ? {} : { year: 'numeric' }) })
+    return `<button class="due set ${b.due === today ? 'today' : b.due < today ? 'late' : ''}" data-act="due" tabindex="-1">${b.due < today ? 'Overdue · ' : ''}${label}</button>`
+  }
+
+  const blockHTML = (b) => `<div class="blk t-${b.type} ${b.done ? 'done' : ''}" data-id="${b.id}">
+    <button class="grip" data-act="block-menu" title="Drag to move, click for options" tabindex="-1">⋮⋮</button>
+    ${b.type === 'todo' ? `<span class="mark"><button class="check" data-act="toggle" aria-label="Done">${TICK}</button></span>` : b.type === 'bullet' ? '<span class="mark">•</span>' : ''}
+    <div class="text" contenteditable="plaintext-only" spellcheck="false" data-ph="${esc(HINT[b.type])}">${esc(b.text)}</div>${b.type === 'todo' ? dueChip(b) : ''}</div>`
+
+  const renderDoc = () => { $('doc').innerHTML = current().blocks.map(blockHTML).join('') }
+  const render = () => { renderTabs(); renderDoc() }
+
+  const elOf = (id) => $('doc').querySelector(`[data-id="${id}"]`)
+  const textOf = (id) => elOf(id)?.querySelector('.text')
+  const caret = (el) => {
+    const sel = getSelection()
+    if (!sel.rangeCount || !el.contains(sel.anchorNode)) return null
+    const range = sel.getRangeAt(0).cloneRange()
+    range.selectNodeContents(el); range.setEnd(sel.anchorNode, sel.anchorOffset)
+    return range.toString().length
+  }
+  const focusAt = (id, offset) => {
+    const el = textOf(id)
+    if (!el) return
+    el.focus()
+    const range = document.createRange(), node = el.firstChild
+    if (!node) range.setStart(el, 0)
+    else range.setStart(node, Math.min(offset ?? node.length, node.length))
+    range.collapse(true)
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range)
+  }
+  const redraw = (b, offset) => { elOf(b.id).outerHTML = blockHTML(b); focusAt(b.id, offset) }
+  const find = (el) => {
+    const blocks = current().blocks, id = el.closest('[data-id]')?.dataset.id
+    const index = blocks.findIndex((b) => b.id === id)
+    return { blocks, index, b: blocks[index] }
+  }
+  const insertAfter = (index, b) => {
+    const blocks = current().blocks
+    blocks.splice(index + 1, 0, b)
+    const prev = blocks[index] && elOf(blocks[index].id)
+    if (prev) prev.insertAdjacentHTML('afterend', blockHTML(b)); else $('doc').insertAdjacentHTML('afterbegin', blockHTML(b))
+    focusAt(b.id, 0)
+  }
+  const remove = (index) => {
+    const blocks = current().blocks
+    elOf(blocks[index].id).remove()
+    blocks.splice(index, 1)
+    if (!blocks.length) { blocks.push(block('text')); renderDoc() }
+  }
+
+  const SHORTCUTS = [[/^#\s/, 'h'], [/^[-*]\s/, 'bullet'], [/^\[\s?\]\s/, 'todo']]
+
+  $('doc').addEventListener('input', (e) => {
+    const el = e.target.closest('.text')
+    if (!el) return
+    const { b } = find(el)
+    let text = el.innerText.replace(/\n$/, '')
+    if (!text) el.innerHTML = ''
+    const hit = b.type !== 'h' && SHORTCUTS.find(([re, type]) => re.test(text) && type !== b.type)
+    if (hit) {
+      b.type = hit[1]; b.text = text.replace(hit[0], '')
+      if (b.type === 'todo') b.done = false
+      redraw(b, 0)
+    } else b.text = text
+    save(); renderTabsQuiet()
+  })
+
+  const renderTabsQuiet = () => { if (!renaming) renderTabs() }
+
+  $('doc').addEventListener('keydown', (e) => {
+    const el = e.target.closest('.text')
+    if (!el || e.isComposing) return
+    const { blocks, index, b } = find(el), at = caret(el)
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      if (!b.text && b.type !== 'text') { b.type = 'text'; delete b.done; delete b.due; redraw(b, 0) }
+      else {
+        const offset = at ?? b.text.length, rest = b.text.slice(offset)
+        b.text = b.text.slice(0, offset); el.textContent = b.text
+        insertAfter(index, block(b.type === 'h' ? 'text' : b.type, rest))
+      }
+      save(); renderTabsQuiet()
+    } else if (e.key === 'Backspace' && at === 0 && getSelection().isCollapsed) {
+      if (b.type !== 'text') { e.preventDefault(); b.type = 'text'; delete b.done; delete b.due; redraw(b, 0) }
+      else if (index > 0) {
+        e.preventDefault()
+        const prev = blocks[index - 1], join = prev.text.length
+        prev.text += b.text
+        remove(index)
+        textOf(prev.id).textContent = prev.text
+        focusAt(prev.id, join)
+      } else return
+      save(); renderTabsQuiet()
+    } else if (e.key === 'ArrowUp' && at === 0 && index > 0) { e.preventDefault(); focusAt(blocks[index - 1].id) }
+    else if (e.key === 'ArrowDown' && at === b.text.length && index < blocks.length - 1) { e.preventDefault(); focusAt(blocks[index + 1].id, 0) }
+  })
+
+  const menu = $('menu')
+  const closeMenu = () => { menu.hidden = true; menu.innerHTML = '' }
+  const openMenu = (anchor, html, onPick) => {
+    const room = document.documentElement.scrollHeight
+    menu.innerHTML = html
+    menu.hidden = false
+    const r = anchor.getBoundingClientRect(), width = menu.offsetWidth, height = menu.offsetHeight
+    const below = r.bottom + scrollY + 4, above = r.top + scrollY - height - 4
+    menu.style.top = `${below + height <= room - 4 ? below : above >= 4 ? above : Math.max(4, room - height - 4)}px`
+    menu.style.left = `${Math.max(4, Math.min(r.left + scrollX, innerWidth - width - 4))}px`
+    menu.onclick = (e) => { const pick = e.target.closest('[data-pick]'); if (pick) { closeMenu(); onPick(pick.dataset.pick) } }
+  }
+  document.addEventListener('click', (e) => { if (!menu.hidden && !e.target.closest('#menu, [data-act$="menu"]')) closeMenu() })
+
+  $('doc').addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act
+    if (!act) { if (e.target === $('doc')) focusAt(current().blocks.at(-1).id); return }
+    const { blocks, index, b } = find(e.target)
+    if (act === 'toggle') {
+      b.done = !b.done
+      elOf(b.id).classList.toggle('done', b.done)
+      save(); renderTabsQuiet()
+    } else if (act === 'due') {
+      const chip = e.target.closest('.due'), input = document.createElement('input')
+      input.type = 'date'; input.className = 'due-input'; input.value = b.due || ''
+      chip.replaceWith(input)
+      input.focus()
+      const done = () => {
+        if (input.value) b.due = input.value; else delete b.due
+        if (input.isConnected) input.outerHTML = dueChip(b)
+        save()
+      }
+      input.addEventListener('change', () => { if (input.value) input.blur() })
+      input.addEventListener('blur', done, { once: true })
+      input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === 'Escape') input.blur() })
+    } else if (act === 'block-menu') {
+      openMenu(e.target, Object.entries(TYPES).map(([type, label]) => `<button data-pick="${type}" class="${b.type === type ? 'on' : ''}">${label}</button>`).join('')
+        + '<hr><button data-pick="up">Move up</button><button data-pick="down">Move down</button><hr><button data-pick="delete" class="danger">Delete</button>', (pick) => {
+        if (TYPES[pick]) { b.type = pick; if (pick === 'todo') b.done = !!b.done; else { delete b.done; delete b.due } redraw(b) }
+        else if (pick === 'delete') remove(index)
+        else {
+          const to = pick === 'up' ? index - 1 : index + 1
+          if (to < 0 || to >= blocks.length) return
+          blocks.splice(to, 0, blocks.splice(index, 1)[0])
+          renderDoc()
+        }
+        save(); renderTabsQuiet()
+      })
+    }
+  })
+
+  let drag = null
+  let dragged = false
+  const clearDrop = () => document.querySelectorAll('.drop-before, .drop-after').forEach((el) => el.classList.remove('drop-before', 'drop-after'))
+  const sortable = (box, handle, item, axis, move) => box.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest(handle)
+    if (!el || e.button || locked || renaming) return
+    drag = { box, item, axis, move, el: el.closest(item), x: e.clientX, y: e.clientY, on: false, to: null }
+  })
+  addEventListener('pointermove', (e) => {
+    if (!drag) return
+    if (!drag.on) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return
+      drag.on = true
+      closeMenu()
+      drag.el.classList.add('dragging')
+      document.body.classList.add('sorting')
+    }
+    if (drag.axis === 'y') {
+      if (e.clientY < 48) scrollBy(0, -14)
+      else if (e.clientY > innerHeight - 48) scrollBy(0, 14)
+    }
+    const items = [...drag.box.querySelectorAll(drag.item)]
+    const at = drag.axis === 'x' ? e.clientX : e.clientY
+    const to = items.findIndex((it) => {
+      const r = it.getBoundingClientRect()
+      return at < (drag.axis === 'x' ? r.left + r.width / 2 : r.top + r.height / 2)
+    })
+    drag.to = to < 0 ? items.length : to
+    clearDrop()
+    if (to < 0) items.at(-1).classList.add('drop-after'); else items[to].classList.add('drop-before')
+  })
+  const endDrag = (e) => {
+    if (!drag) return
+    const d = drag
+    drag = null
+    if (!d.on) return
+    clearDrop()
+    d.el.classList.remove('dragging')
+    document.body.classList.remove('sorting')
+    if (e.type !== 'pointerup') return
+    dragged = true
+    setTimeout(() => { dragged = false })
+    const from = [...d.box.querySelectorAll(d.item)].indexOf(d.el)
+    if (d.to === null || d.to === from || d.to === from + 1) return
+    d.move(from, d.to > from ? d.to - 1 : d.to)
+    save()
+  }
+  addEventListener('pointerup', endDrag)
+  addEventListener('pointercancel', endDrag)
+  document.addEventListener('click', (e) => { if (dragged) { e.stopPropagation(); e.preventDefault() } }, true)
+  const shift = (list, from, to) => list.splice(to, 0, list.splice(from, 1)[0])
+  sortable($('doc'), '.grip', '.blk', 'y', (from, to) => { shift(current().blocks, from, to); renderDoc() })
+  sortable($('tabs'), '[data-tab]', '.tab', 'x', (from, to) => { shift(book.tabs, from, to); renderTabs() })
+
+  $('adders').addEventListener('click', (e) => {
+    const type = e.target.dataset.add
+    if (!type) return
+    const blocks = current().blocks, last = blocks.at(-1)
+    if (last && !last.text) { last.type = type; if (type === 'todo') last.done = false; else { delete last.done; delete last.due } redraw(last, 0) }
+    else insertAfter(blocks.length - 1, block(type))
+    save()
+  })
+
+  const commitRename = () => {
+    const input = $('rename')
+    if (!input) return
+    current().name = input.value.trim() || current().name
+    renaming = false
+    save(); renderTabs()
+  }
+
+  $('tabs').addEventListener('click', (e) => {
+    if (e.target.id === 'rename') return
+    const act = e.target.closest('[data-act]')?.dataset.act, tabEl = e.target.closest('[data-tab]')
+    if (tabEl) {
+      if (renaming) commitRename()
+      if (tabEl.dataset.tab === active) return
+      active = tabEl.dataset.tab
+      render()
+    } else if (act === 'new-tab') {
+      const t = tab('New tab', [block('text')])
+      book.tabs.push(t); active = t.id; renaming = true
+      save(); render()
+    } else if (act === 'tab-menu') {
+      openMenu(e.target.closest('[data-act]'), `<button data-pick="rename">Rename tab</button>${book.tabs.length > 1 ? '<button data-pick="left">Move left</button><button data-pick="right">Move right</button>' : ''}<button data-pick="clear">Clear completed tasks</button>${book.tabs.length > 1 ? '<hr><button data-pick="delete" class="danger">Delete tab</button>' : ''}`, (pick) => {
+        const cur = current()
+        if (pick === 'rename') { renaming = true; return renderTabs() }
+        if (pick === 'left' || pick === 'right') {
+          const from = book.tabs.indexOf(cur), to = from + (pick === 'left' ? -1 : 1)
+          if (to < 0 || to >= book.tabs.length) return
+          shift(book.tabs, from, to)
+        }
+        if (pick === 'clear') { cur.blocks = cur.blocks.filter((b) => !(b.type === 'todo' && b.done)); if (!cur.blocks.length) cur.blocks.push(block('todo')) }
+        if (pick === 'delete') {
+          if (!confirm(`Delete the "${cur.name}" tab and everything in it?`)) return
+          book.tabs = book.tabs.filter((t) => t !== cur); active = book.tabs[0].id
+        }
+        save(); render()
+      })
+    }
+  })
+  $('tabs').addEventListener('dblclick', (e) => { if (e.target.closest('[data-tab]') && !renaming) { renaming = true; renderTabs() } })
+  $('tabs').addEventListener('keydown', (e) => { if (e.target.id === 'rename' && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); commitRename() } })
+  $('tabs').addEventListener('focusout', (e) => { if (e.target.id === 'rename') commitRename() })
+
+  const load = async () => {
+    $('status').textContent = ''
+    let saved
+    try {
+      stamp = await stampNow()
+      loadedText = await dispatcher.readUpload(FILE)
+      saved = JSON.parse(loadedText || '{}')
+      if (!saved || typeof saved !== 'object') throw new Error('the saved file is not a notebook')
+    } catch (e) {
+      return lock(`Could not open your notebook (${e.message}). Nothing has been changed.`)
+    }
+    book = { tabs: upgrade(saved) }
+    active = book.tabs[0].id
+    locked = false; dirty = false
+    $('adders').hidden = false
+    render()
+  }
+  load()
+</script>
+</body>
+</html>
