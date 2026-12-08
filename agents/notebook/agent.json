@@ -1,6 +1,7 @@
 {
   "id": "notebook",
   "name": "Notebook",
+  "kind": "app",
   "version": 1,
   "runtime": "python",
   "entrypoint": "main.py",

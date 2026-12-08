@@ -9,7 +9,7 @@
   * { box-sizing:border-box; }
   body { margin:0; padding:8px 4px 24px; background:var(--bg); color:var(--text); font:15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
   button { font:inherit; color:inherit; cursor:pointer; }
-  .wrap { max-width:760px; margin:0 auto; }
+  .wrap { max-width:760px; margin:0 auto; min-height:360px; }
 
   .tabs { display:flex; align-items:center; gap:2px; border-bottom:1px solid var(--border); overflow-x:auto; scrollbar-width:none; }
   .tabs::-webkit-scrollbar { display:none; }
@@ -28,6 +28,13 @@
   .grip { position:absolute; left:0; top:3px; width:24px; height:24px; border:none; background:none; border-radius:5px; color:var(--faint); font-size:13px; line-height:1; opacity:0; }
   .blk:hover .grip, .blk:focus-within .grip { opacity:1; }
   .grip:hover { background:var(--bg-hover); color:var(--text); }
+  .grip { cursor:grab; touch-action:none; }
+  .dragging { opacity:.35; }
+  .blk.drop-before { box-shadow:inset 0 2px 0 var(--accent); }
+  .blk.drop-after { box-shadow:inset 0 -2px 0 var(--accent); }
+  .tab.drop-before { box-shadow:inset 2px 0 0 var(--accent); }
+  .tab.drop-after { box-shadow:inset -2px 0 0 var(--accent); }
+  .sorting, .sorting * { cursor:grabbing !important; user-select:none; }
   @media (hover:none) { .grip { opacity:1; } }
   .text { flex:1; min-width:0; outline:none; white-space:pre-wrap; overflow-wrap:anywhere; cursor:text; min-height:1.55em; }
   .text:empty::before { content:attr(data-ph); color:var(--faint); pointer-events:none; }
@@ -115,17 +122,46 @@
     ]
   }
 
+  const PREV = 'notebook.prev.json'
   let timer = null
   let saving = Promise.resolve()
-  const save = () => {
+  let locked = true
+  let stamp = null
+  let loadedText = null
+  let dirty = false
+
+  const stampNow = async () => (await dispatcher.uploads()).find((f) => f.name === FILE)?.modified_at ?? null
+  const lock = (message) => {
+    locked = true
     clearTimeout(timer)
-    timer = setTimeout(() => {
-      const blob = new Blob([JSON.stringify(book)], { type: 'application/json' })
-      saving = saving.then(() => dispatcher.upload(blob, FILE))
-        .then(() => { $('status').textContent = '' })
-        .catch((e) => { $('status').textContent = 'Could not save: ' + e.message })
-    }, 300)
+    $('doc').innerHTML = ''
+    $('tabs').innerHTML = ''
+    $('adders').hidden = true
+    $('status').innerHTML = `${esc(message)} <button id="reload" style="margin-left:8px;border:1px solid var(--border-strong);background:none;border-radius:6px;padding:2px 10px">Reload</button>`
+    $('reload').onclick = () => load()
   }
+  const write = async () => {
+    if (locked || !dirty) return
+    dirty = false
+    const text = JSON.stringify(book)
+    if (await stampNow() !== stamp) return lock('This notebook was changed in another window, so nothing more was saved from this one.')
+    if (loadedText) { await dispatcher.upload(new Blob([loadedText], { type: 'application/json' }), PREV); loadedText = null }
+    await dispatcher.upload(new Blob([text], { type: 'application/json' }), FILE)
+    stamp = await stampNow()
+    $('status').textContent = ''
+  }
+  const flush = () => {
+    clearTimeout(timer)
+    saving = saving.then(write).catch((e) => { dirty = true; if (!locked) $('status').textContent = 'Could not save: ' + e.message + '. Your next change will try again.' })
+  }
+  const save = () => {
+    if (locked) return
+    dirty = true
+    clearTimeout(timer)
+    timer = setTimeout(flush, 400)
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush() })
+  addEventListener('pagehide', flush)
 
   const current = () => book.tabs.find((t) => t.id === active) || book.tabs[0]
   const openCount = (t) => t.blocks.filter((b) => b.type === 'todo' && !b.done && b.text.trim()).length
@@ -134,8 +170,8 @@
     const cur = current()
     $('tabs').innerHTML = book.tabs.map((t) => {
       const n = openCount(t)
-      const label = renaming && t === cur ? `<input id="rename" maxlength="40" value="${esc(t.name)}">` : `${esc(t.name)}${n ? `<i>${n}</i>` : ''}`
-      return `<button class="tab ${t === cur ? 'on' : ''}" data-tab="${t.id}">${label}</button>`
+      if (renaming && t === cur) return `<span class="tab on"><input id="rename" maxlength="40" value="${esc(t.name)}"></span>`
+      return `<button class="tab ${t === cur ? 'on' : ''}" data-tab="${t.id}">${esc(t.name)}${n ? `<i>${n}</i>` : ''}</button>`
     }).join('') + '<button class="tab-btn" data-act="new-tab" title="New tab">+</button><span class="spacer"></span><button class="tab-btn" data-act="tab-menu" title="Tab options">⋯</button>'
     const input = $('rename')
     if (input) { input.focus(); input.select() }
@@ -150,7 +186,7 @@
   }
 
   const blockHTML = (b) => `<div class="blk t-${b.type} ${b.done ? 'done' : ''}" data-id="${b.id}">
-    <button class="grip" data-act="block-menu" title="Change or move" tabindex="-1">⋮⋮</button>
+    <button class="grip" data-act="block-menu" title="Drag to move, click for options" tabindex="-1">⋮⋮</button>
     ${b.type === 'todo' ? `<span class="mark"><button class="check" data-act="toggle" aria-label="Done">${TICK}</button></span>` : b.type === 'bullet' ? '<span class="mark">•</span>' : ''}
     <div class="text" contenteditable="plaintext-only" spellcheck="false" data-ph="${esc(HINT[b.type])}">${esc(b.text)}</div>${b.type === 'todo' ? dueChip(b) : ''}</div>`
 
@@ -246,10 +282,12 @@
   const menu = $('menu')
   const closeMenu = () => { menu.hidden = true; menu.innerHTML = '' }
   const openMenu = (anchor, html, onPick) => {
+    const room = document.documentElement.scrollHeight
     menu.innerHTML = html
     menu.hidden = false
-    const r = anchor.getBoundingClientRect(), width = menu.offsetWidth
-    menu.style.top = `${r.bottom + scrollY + 4}px`
+    const r = anchor.getBoundingClientRect(), width = menu.offsetWidth, height = menu.offsetHeight
+    const below = r.bottom + scrollY + 4, above = r.top + scrollY - height - 4
+    menu.style.top = `${below + height <= room - 4 ? below : above >= 4 ? above : Math.max(4, room - height - 4)}px`
     menu.style.left = `${Math.max(4, Math.min(r.left + scrollX, innerWidth - width - 4))}px`
     menu.onclick = (e) => { const pick = e.target.closest('[data-pick]'); if (pick) { closeMenu(); onPick(pick.dataset.pick) } }
   }
@@ -292,6 +330,60 @@
     }
   })
 
+  let drag = null
+  let dragged = false
+  const clearDrop = () => document.querySelectorAll('.drop-before, .drop-after').forEach((el) => el.classList.remove('drop-before', 'drop-after'))
+  const sortable = (box, handle, item, axis, move) => box.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest(handle)
+    if (!el || e.button || locked || renaming) return
+    drag = { box, item, axis, move, el: el.closest(item), x: e.clientX, y: e.clientY, on: false, to: null }
+  })
+  addEventListener('pointermove', (e) => {
+    if (!drag) return
+    if (!drag.on) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return
+      drag.on = true
+      closeMenu()
+      drag.el.classList.add('dragging')
+      document.body.classList.add('sorting')
+    }
+    if (drag.axis === 'y') {
+      if (e.clientY < 48) scrollBy(0, -14)
+      else if (e.clientY > innerHeight - 48) scrollBy(0, 14)
+    }
+    const items = [...drag.box.querySelectorAll(drag.item)]
+    const at = drag.axis === 'x' ? e.clientX : e.clientY
+    const to = items.findIndex((it) => {
+      const r = it.getBoundingClientRect()
+      return at < (drag.axis === 'x' ? r.left + r.width / 2 : r.top + r.height / 2)
+    })
+    drag.to = to < 0 ? items.length : to
+    clearDrop()
+    if (to < 0) items.at(-1).classList.add('drop-after'); else items[to].classList.add('drop-before')
+  })
+  const endDrag = (e) => {
+    if (!drag) return
+    const d = drag
+    drag = null
+    if (!d.on) return
+    clearDrop()
+    d.el.classList.remove('dragging')
+    document.body.classList.remove('sorting')
+    if (e.type !== 'pointerup') return
+    dragged = true
+    setTimeout(() => { dragged = false })
+    const from = [...d.box.querySelectorAll(d.item)].indexOf(d.el)
+    if (d.to === null || d.to === from || d.to === from + 1) return
+    d.move(from, d.to > from ? d.to - 1 : d.to)
+    save()
+  }
+  addEventListener('pointerup', endDrag)
+  addEventListener('pointercancel', endDrag)
+  document.addEventListener('click', (e) => { if (dragged) { e.stopPropagation(); e.preventDefault() } }, true)
+  const shift = (list, from, to) => list.splice(to, 0, list.splice(from, 1)[0])
+  sortable($('doc'), '.grip', '.blk', 'y', (from, to) => { shift(current().blocks, from, to); renderDoc() })
+  sortable($('tabs'), '[data-tab]', '.tab', 'x', (from, to) => { shift(book.tabs, from, to); renderTabs() })
+
   $('adders').addEventListener('click', (e) => {
     const type = e.target.dataset.add
     if (!type) return
@@ -322,9 +414,14 @@
       book.tabs.push(t); active = t.id; renaming = true
       save(); render()
     } else if (act === 'tab-menu') {
-      openMenu(e.target.closest('[data-act]'), `<button data-pick="rename">Rename tab</button><button data-pick="clear">Clear completed tasks</button>${book.tabs.length > 1 ? '<hr><button data-pick="delete" class="danger">Delete tab</button>' : ''}`, (pick) => {
+      openMenu(e.target.closest('[data-act]'), `<button data-pick="rename">Rename tab</button>${book.tabs.length > 1 ? '<button data-pick="left">Move left</button><button data-pick="right">Move right</button>' : ''}<button data-pick="clear">Clear completed tasks</button>${book.tabs.length > 1 ? '<hr><button data-pick="delete" class="danger">Delete tab</button>' : ''}`, (pick) => {
         const cur = current()
         if (pick === 'rename') { renaming = true; return renderTabs() }
+        if (pick === 'left' || pick === 'right') {
+          const from = book.tabs.indexOf(cur), to = from + (pick === 'left' ? -1 : 1)
+          if (to < 0 || to >= book.tabs.length) return
+          shift(book.tabs, from, to)
+        }
         if (pick === 'clear') { cur.blocks = cur.blocks.filter((b) => !(b.type === 'todo' && b.done)); if (!cur.blocks.length) cur.blocks.push(block('todo')) }
         if (pick === 'delete') {
           if (!confirm(`Delete the "${cur.name}" tab and everything in it?`)) return
@@ -339,11 +436,20 @@
   $('tabs').addEventListener('focusout', (e) => { if (e.target.id === 'rename') commitRename() })
 
   const load = async () => {
-    let saved = {}
-    try { saved = JSON.parse(await dispatcher.readUpload(FILE) || '{}') }
-    catch (e) { $('status').textContent = 'Could not load: ' + e.message }
+    $('status').textContent = ''
+    let saved
+    try {
+      stamp = await stampNow()
+      loadedText = await dispatcher.readUpload(FILE)
+      saved = JSON.parse(loadedText || '{}')
+      if (!saved || typeof saved !== 'object') throw new Error('the saved file is not a notebook')
+    } catch (e) {
+      return lock(`Could not open your notebook (${e.message}). Nothing has been changed.`)
+    }
     book = { tabs: upgrade(saved) }
     active = book.tabs[0].id
+    locked = false; dirty = false
+    $('adders').hidden = false
     render()
   }
   load()
