@@ -4,7 +4,11 @@ Speaks newline-delimited JSON-RPC 2.0: initialize, tools/list, tools/call.
 Register with Claude Code as: claude mcp add dispatcher -- dispatcher mcp
 """
 import json
+import os
+import re
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 from .api import ApiError, Client
@@ -68,6 +72,38 @@ TOOLS = [
         },
     },
     {
+        "name": "dev_sessions",
+        "description": "Claude Dev: list the sessions on a repository. Each session is one worker (a hex) with its own git worktree, branch, app ports and running app. Returns, per session: name, agent_id, worktree path, branch, ports, app address and state, commits ahead, uncommitted files, pull request, and whether it is running.",
+        "inputSchema": {"type": "object", "properties": {"repo": {"type": "string", "description": "Path of the repository on this machine; defaults to the repository this MCP server was started in"}}},
+    },
+    {
+        "name": "dev_start_session",
+        "description": "Claude Dev: start a session on a repository: a new worker (hex) with its own git worktree at <repo>.worktrees/<name> on branch <name>, its own app ports, and that branch's app started and shown in the worker's page. Returns the worktree path, branch, ports and app address; do the work for that task in that worktree. The session runs on the user's own computer (the Dispatcher desktop app, or `dispatcher run --remote <id>`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Session and branch name (letters, numbers, dashes, dots)"},
+                "repo": {"type": "string", "description": "Path of the repository on this machine; defaults to the repository this MCP server was started in"},
+                "base": {"type": "string", "description": "Name of the base the new worker goes in (created if missing); defaults to `<repository folder>-development`"},
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "dev_send",
+        "description": "Claude Dev: send a session one of its commands: `up` (start its app on its own ports), `down`, `sync` (bring the branch up to date with the base), `pr` (rebase, push, open or update the pull request), `open <path>` (the page its app window shows), `shot [path]` (a screenshot of that page), `stop`, `status`. Any other text is a request for the session's own Claude Code, which works in the session's worktree (make a change, show a demo, take screenshots, open the pull request). Read the outcome with dev_sessions or agent_chat on the session's agent_id.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"session": {"type": "string"}, "text": {"type": "string"}, "repo": {"type": "string", "description": "Path of the repository on this machine; defaults to the repository this MCP server was started in"}},
+            "required": ["session", "text"],
+        },
+    },
+    {
+        "name": "dev_close_session",
+        "description": "Claude Dev: close a session: stops its app, removes its worktree (refused while it has uncommitted changes), frees its ports, keeps its branch, and deletes its worker.",
+        "inputSchema": {"type": "object", "properties": {"session": {"type": "string"}, "repo": {"type": "string", "description": "Path of the repository on this machine; defaults to the repository this MCP server was started in"}}, "required": ["session"]},
+    },
+    {
         "name": "send_command",
         "description": "Send a chat command to the worker's inbox (handled by on_command while it runs); read the reply with agent_chat",
         "inputSchema": {
@@ -102,7 +138,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "name": {"type": "string", "description": "1-80 chars"},
-                "template_id": {"type": "string", "description": "Catalog agent to copy (e.g. site-monitor); omit for a blank DispatchKit skeleton"},
+                "template_id": {"type": "string", "description": "Catalog agent to copy (e.g. site-sentinel); omit for a blank DispatchKit skeleton"},
                 "base_id": {"type": "string", "description": "Place the worker in this base/department (see list_bases); defaults to the first base"},
                 "goal": {"type": "string", "description": "One-paragraph statement of what the worker is for"},
                 "env_vars": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Initial env vars / secrets"},
@@ -131,6 +167,30 @@ TOOLS = [
         },
     },
     {
+        "name": "move_agent",
+        "description": "Move a worker to another base/department on the canvas. Only where it is shown changes; code, data, schedule and run state are untouched.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "agent_id": {"type": "string"},
+                "base": {"type": "string", "description": "The target base's id, or its exact name (case-insensitive); see list_bases"},
+            },
+            "required": ["agent_id", "base"],
+        },
+    },
+    {
+        "name": "delete_base",
+        "description": "Delete a base/department. Its workers are never deleted or stopped: they move to move_to, which is required when the base has workers. The last remaining base cannot be deleted.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "base_id": {"type": "string", "description": "Id of the base to delete (see list_bases)"},
+                "move_to": {"type": "string", "description": "Id of the base that takes this base's workers"},
+            },
+            "required": ["base_id"],
+        },
+    },
+    {
         "name": "delete_agent",
         "description": "Stop and permanently delete a worker, its files, data and schedule",
         "inputSchema": {
@@ -150,11 +210,12 @@ TOOLS = [
     },
     {
         "name": "update_agent_manifest",
-        "description": "Update the editable manifest fields: goal, commands, tick_interval (5-86400 seconds), tags, inputs (agent links; prefer link_agents/unlink_agents)",
+        "description": "Update the editable manifest fields: name (renames the worker everywhere, 1-80 characters), goal, commands, tick_interval (5-86400 seconds), tags, inputs (agent links; prefer link_agents/unlink_agents)",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "agent_id": {"type": "string"},
+                "name": {"type": "string"},
                 "goal": {"type": "string"},
                 "commands": {
                     "type": "array",
@@ -354,7 +415,132 @@ TOOLS = [
 ]
 
 
+DEV_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$")
+
+
+def _dev_repo(args):
+    given = (args.get("repo") or "").strip()
+    start = Path(os.path.expanduser(given)) if given else Path.cwd()
+    try:
+        common = subprocess.run(
+            ["git", "-C", str(start), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            capture_output=True, text=True, timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        raise ValueError(f"could not run git in {start}: {e}")
+    if common.returncode != 0:
+        raise ValueError(f"{start} is not inside a git repository; pass `repo`")
+    return Path(common.stdout.strip()).parent.resolve()
+
+
+def _dev_workers(client, repo):
+    agents = client.list_agents()
+    agents = agents if isinstance(agents, list) else agents.get("agents", [])
+    found = []
+    for agent in agents:
+        try:
+            env = client.get_env(agent["id"]).get("env_vars", {})
+            if not env.get("DEV_REPO") or env.get("DEV_ROLE") == "lead" or Path(os.path.expanduser(env["DEV_REPO"])).resolve() != repo:
+                continue
+            records = client.records(agent["id"], limit=20).get("records") or []
+            alive = bool((client.status(agent["id"]).get("local") or {}).get("alive"))
+        except ApiError:
+            continue
+        state = next((r.get("payload") or {} for r in records if r.get("kind") == "session"), {})
+        name = env.get("DEV_SESSION") or state.get("name")
+        if name and not state.get("closed"):
+            found.append({**state, "name": name, "agent_id": agent["id"], "running": alive})
+    return found
+
+
+def _dev_worker(client, repo, name):
+    worker = next((w for w in _dev_workers(client, repo) if w["name"] == name), None)
+    if worker is None:
+        raise ValueError(f"No Claude Dev session called `{name}` on {repo}. dev_sessions lists them; dev_start_session starts one.")
+    return worker
+
+
+def _dev_reply(client, agent_id, command_id, wait=30):
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        time.sleep(2)
+        records = client.records(agent_id, limit=20).get("records") or []
+        for record in records:
+            if record.get("kind") == "reply" and (record.get("payload") or {}).get("reply_to") == command_id:
+                return (record.get("payload") or {}).get("text")
+    return None
+
+
+def _dev_command(client, worker, text):
+    command_id = (client.send_command(worker["agent_id"], text).get("command") or {}).get("id")
+    reply = _dev_reply(client, worker["agent_id"], command_id) if command_id else None
+    result = {"session": worker["name"], "agent_id": worker["agent_id"], "running": worker["running"], "reply": reply}
+    if reply is None:
+        result["note"] = "No answer yet. " + ("Read agent_chat on its id." if worker["running"] else
+            "The worker is not running on any computer: open the Dispatcher desktop app, or run `dispatcher run --remote " + worker["agent_id"] + "`. The command stays queued until then.")
+    return result
+
+
+def _resolve_base(client, wanted):
+    wanted = str(wanted or "").strip()
+    bases = client.list_bases()
+    if any(b.get("id") == wanted for b in bases):
+        return wanted
+    named = [b for b in bases if str(b.get("name", "")).strip().lower() == wanted.lower()]
+    if len(named) == 1:
+        return named[0]["id"]
+    if named:
+        raise ValueError(f"{len(named)} bases are named {wanted!r}; pass the base id instead (see list_bases)")
+    raise ValueError(f"No base with the id or name {wanted!r} on this account (see list_bases)")
+
+
+def _dev_base(client, repo, wanted=None):
+    name = (wanted or "").strip()[:60] or f"{repo.name}-development"[:60]
+    try:
+        bases = client.list_bases()
+        found = next((b for b in bases if str(b.get("name", "")).strip().lower() == name.lower()), None)
+        if found:
+            return found["id"]
+        made = client.create_base(name, description=f"Work in progress on {repo.name}: one worktree, branch and running app per task")
+        return (made.get("base") or made).get("id")
+    except Exception:
+        return None
+
+
+def _dev_tool(client, name, args):
+    repo = _dev_repo(args)
+    if name == "dev_sessions":
+        return {"repo": str(repo), "sessions": _dev_workers(client, repo)}
+    session = (args.get("name" if name == "dev_start_session" else "session") or "").strip()
+    if name == "dev_send":
+        return _dev_command(client, _dev_worker(client, repo, session), args["text"].strip())
+    if name == "dev_close_session":
+        return _dev_command(client, _dev_worker(client, repo, session), "close")
+    if not DEV_NAME.match(session):
+        raise ValueError(f"`{session}` can't be a session name. Use letters, numbers, dashes or dots, for example `fix-login-redirect`.")
+    if any(w["name"] == session for w in _dev_workers(client, repo)):
+        raise ValueError(f"A session called `{session}` already exists on {repo}; dev_sessions shows where it is.")
+    created = client.create_agent(session, template_id="claude-dev", env_vars={"DEV_REPO": str(repo), "DEV_SESSION": session}, base_id=_dev_base(client, repo, args.get("base")))
+    agent_id = (created.get("agent") or created)["id"]
+    client.set_schedule(agent_id, "local")
+    result = {"agent_id": agent_id, "session": {"name": session, "branch": session, "path": f"{repo.parent}/{repo.name}.worktrees/{session}"}}
+    deadline = time.time() + 45
+    while time.time() < deadline:
+        time.sleep(3)
+        state = next((r.get("payload") or {} for r in client.records(agent_id, limit=20).get("records") or [] if r.get("kind") == "session"), None)
+        if state:
+            result["session"] = state
+            return result
+    result["note"] = (
+        "The worker has not reported yet, so its ports are not known. It starts when the Dispatcher desktop app is open on this "
+        f"computer, or with `dispatcher run --remote {agent_id}`; then call dev_sessions. The worktree appears at the path above once it starts."
+    )
+    return result
+
+
 def call_tool(client, name, args):
+    if name.startswith("dev_"):
+        return _dev_tool(client, name, args)
     if name == "get_target":
         production = "dispatcher.build" in client.url
         return {
@@ -392,14 +578,18 @@ def call_tool(client, name, args):
         )
     if name == "list_bases":
         return client.list_bases()
+    if name == "delete_base":
+        return client.delete_base(args["base_id"], move_to=args.get("move_to"))
     if name == "create_base":
         return client.create_base(args["name"], description=args.get("description"), color=args.get("color"))
+    if name == "move_agent":
+        return client.move_agent(args["agent_id"], _resolve_base(client, args["base"]))
     if name == "delete_agent":
         return client.delete_agent(args["agent_id"])
     if name == "get_agent_manifest":
         return client.get_manifest(args["agent_id"])
     if name == "update_agent_manifest":
-        fields = {k: args[k] for k in ("goal", "commands", "tick_interval", "tags", "inputs") if k in args}
+        fields = {k: args[k] for k in ("name", "goal", "commands", "tick_interval", "tags", "inputs") if k in args}
         return client.update_manifest(args["agent_id"], fields)
     if name == "link_agents":
         return client.link_agents(args["agent_id"], args["source_agent_id"], args["as"])
@@ -465,7 +655,7 @@ def serve():
             send({"jsonrpc": "2.0", "id": rid, "result": {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "dispatcher", "version": "0.4.0"},
+                "serverInfo": {"name": "dispatcher", "version": "0.5.0"},
             }})
         elif method == "tools/list":
             send({"jsonrpc": "2.0", "id": rid, "result": {"tools": TOOLS}})

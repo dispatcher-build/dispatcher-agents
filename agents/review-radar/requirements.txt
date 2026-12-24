@@ -1,1 +1,0 @@
-# All dependencies (requests) are baked into the agent base image.

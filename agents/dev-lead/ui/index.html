@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dev Lead</title>
+<style>
+  :root { --accent:#d97757; }
+  * { box-sizing:border-box; }
+  body { padding:8px 12px 24px; font-size:13.5px; line-height:1.45; }
+  .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12.5px; }
+  a { color:var(--link); text-decoration:none; } a:hover { text-decoration:underline; }
+  button { background:none; color:var(--text); border:1px solid var(--border-strong); border-radius:7px; padding:3px 9px; font:inherit; font-size:12.5px; cursor:pointer; white-space:nowrap; }
+  button:hover { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:default; border-color:var(--border-strong); }
+  button.sure { background:var(--accent); border-color:var(--accent); color:var(--bg); font-weight:600; }
+  .top { display:flex; align-items:center; gap:10px; color:var(--faint); white-space:nowrap; }
+  .top .repo { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .msg { color:var(--err); margin-top:6px; white-space:pre-wrap; }
+  h2 { font-size:12px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--faint); margin:20px 0 6px; }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; }
+  th { text-align:left; font-weight:500; color:var(--faint); font-size:12px; padding:4px 10px 4px 0; border-bottom:1px solid var(--border); white-space:nowrap; }
+  td { padding:6px 10px 6px 0; border-bottom:1px solid var(--border); vertical-align:top; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  td.doing { color:var(--dim); min-width:180px; }
+  .state { white-space:nowrap; }
+  .state::before { content:''; display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--faint); margin-right:6px; }
+  .state.review::before { background:var(--link); }
+  .state.progress::before { background:var(--warn); }
+  .state.merged::before { background:var(--ok); }
+  .warn { color:var(--warn); } .bad { color:var(--err); } .ok { color:var(--ok); } .dim { color:var(--dim); } .faint { color:var(--faint); }
+  ul, ol { margin:0; padding-left:20px; } li { margin:4px 0; }
+  ul.plain { list-style:none; padding:0; }
+  ul.plain li { display:flex; align-items:baseline; gap:10px; }
+  ul.plain li span.why { flex:1 1 auto; }
+  .empty { color:var(--faint); }
+</style>
+</head>
+<body>
+  <div class="top"><span class="repo mono" id="repo"></span><span id="base"></span><button id="refresh">Refresh</button></div>
+  <div class="msg" id="msg"></div>
+  <div id="board"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id)
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  const LABELS = { merged: 'Merged', empty: 'Nothing new', 'in review': 'In review', 'in progress': 'In progress' }
+  const CLASSES = { merged: 'merged', empty: '', 'in review': 'review', 'in progress': 'progress' }
+  const listed = (files, limit = 6) => files.slice(0, limit).map((f) => `<span class="mono">${esc(f)}</span>`).join(', ') + (files.length > limit ? ` and ${files.length - limit} more` : '')
+
+  let board = null, running = false, drawn = '', message = '', timer = null
+  const confirming = {}
+  const busy = new Set()
+
+  const prCell = (pr) => {
+    if (!pr) return '<span class="faint">none</span>'
+    const checks = pr.state !== 'open' || pr.checks === 'none' ? '' : ` <span class="${pr.checks === 'failing' ? 'bad' : pr.checks === 'passing' ? 'ok' : 'faint'}">checks ${pr.checks}</span>`
+    return `<a href="${esc(pr.url)}" target="_blank" rel="noopener">#${pr.number}</a> ${pr.draft ? 'draft' : pr.state}${checks}`
+  }
+
+  const worktrees = (rows, base) => {
+    if (!rows.length) return '<p class="empty">No worktrees besides the main checkout.</p>'
+    const body = rows.map((r) => `<tr>
+      <td><b class="mono">${esc(r.name)}</b>${r.branch !== r.name ? `<div class="faint mono">${esc(r.branch)}</div>` : ''}</td>
+      <td><span class="state ${CLASSES[r.state]}">${LABELS[r.state]}</span>${r.stale ? `<div class="warn">idle ${r.idle_days} days</div>` : ''}</td>
+      <td class="doing">${esc(r.doing)}${r.conflicts_base.length ? `<div class="bad">Conflicts with ${esc(base)}: ${listed(r.conflicts_base, 3)}</div>` : ''}</td>
+      <td class="num">${r.ahead}</td>
+      <td class="num ${r.behind && r.ahead ? 'warn' : ''}">${r.behind}</td>
+      <td class="num ${r.dirty ? 'warn' : 'faint'}">${r.dirty || 'clean'}</td>
+      <td>${prCell(r.pr)}</td>
+    </tr>`).join('')
+    return `<div class="scroll"><table><thead><tr><th>Worktree</th><th>State</th><th>Working on</th><th class="num">Ahead</th><th class="num">Behind</th><th class="num">Uncommitted</th><th>Pull request</th></tr></thead><tbody>${body}</tbody></table></div>`
+  }
+
+  const conflicts = (b) => {
+    if (!b.overlaps.length) return '<p class="empty">No two worktrees are changing the same files.</p>'
+    return `<ul>${b.overlaps.map((o) => o.conflict.length
+      ? `<li><b class="mono">${esc(o.a)}</b> and <b class="mono">${esc(o.b)}</b> <span class="bad">conflict</span> in ${listed(o.conflict)}</li>`
+      : `<li><b class="mono">${esc(o.a)}</b> and <b class="mono">${esc(o.b)}</b> both change ${o.count} file${o.count === 1 ? '' : 's'}: ${listed(o.files)} <span class="faint">(merges cleanly so far)</span></li>`).join('')}</ul>`
+  }
+
+  const order = (b) => {
+    if (b.pr_error) return `<p class="warn">Pull requests could not be read: ${esc(b.pr_error)}</p>`
+    if (!b.order.length && !b.blocked.length) return '<p class="empty">No open pull requests from these worktrees.</p>'
+    const ready = b.order.map((e) => {
+      const after = e.then_sync.map((s) => `<b class="mono">${esc(s.name)}</b>${s.conflict ? ' <span class="bad">(will conflict)</span>' : ''}`).join(', ')
+      return `<li><b class="mono">${esc(e.name)}</b> <a href="${esc(e.url)}" target="_blank" rel="noopener">#${e.pr}</a> <span class="faint">checks ${e.checks}, ${e.files} file${e.files === 1 ? '' : 's'}</span>${after ? `<div class="dim">Then sync ${after}</div>` : ''}</li>`
+    }).join('')
+    const blocked = b.blocked.map((e) => `<li><b class="mono">${esc(e.name)}</b> <a href="${esc(e.url)}" target="_blank" rel="noopener">#${e.pr}</a> <span class="warn">${esc(e.why)}</span></li>`).join('')
+    return (ready ? `<ol>${ready}</ol>` : '') + (blocked ? `<div class="faint" style="margin-top:8px">Not ready</div><ul>${blocked}</ul>` : '')
+  }
+
+  const cleanup = (b) => {
+    const done = b.worktrees.filter((r) => r.state === 'merged' || r.state === 'empty')
+    const stale = b.worktrees.filter((r) => r.stale && r.state === 'in progress')
+    if (!done.length && !stale.length) return '<p class="empty">Nothing to clean up.</p>'
+    const now = Date.now()
+    const rows = done.map((r) => {
+      const why = r.state === 'merged' ? 'Merged' : `Nothing that is not in ${esc(b.base)}`
+      const held = r.dirty ? `${r.dirty} uncommitted or new file${r.dirty === 1 ? '' : 's'}, kept` : r.app_running ? 'its app is still running; close it from its own page' : ''
+      const sure = now - (confirming[r.name] || 0) < 5000
+      const button = held ? '' : `<button data-remove="${esc(r.name)}" class="${sure ? 'sure' : ''}" ${running && !busy.has(r.name) ? '' : 'disabled'} title="Removes the worktree folder and its local branch">${busy.has(r.name) ? 'Removing' : sure ? 'Click again to remove' : 'Remove'}</button>`
+      return `<li><b class="mono">${esc(r.name)}</b><span class="why dim">${why}${held ? `, <span class="warn">${held}</span>` : ''}</span>${button}</li>`
+    })
+    const idle = stale.map((r) => `<li><b class="mono">${esc(r.name)}</b><span class="why warn">No commits for ${r.idle_days} days and not merged; kept</span></li>`)
+    return `<ul class="plain">${rows.join('')}${idle.join('')}</ul>`
+  }
+
+  const render = () => {
+    $('msg').textContent = message
+    if (!board) return
+    $('repo').textContent = board.repo
+    $('base').textContent = `against ${board.base}`
+    const html = `<h2>Worktrees</h2>${worktrees(board.worktrees, board.base)}<h2>Same files</h2>${conflicts(board)}<h2>Merge order</h2>${order(board)}<h2>Clean up</h2>${cleanup(board)}`
+    if (html === drawn) return
+    drawn = html
+    $('board').innerHTML = html
+    for (const b of $('board').querySelectorAll('[data-remove]')) b.onclick = () => remove(b.dataset.remove)
+  }
+
+  const remove = async (name) => {
+    if (Date.now() - (confirming[name] || 0) >= 5000) {
+      confirming[name] = Date.now()
+      render()
+      setTimeout(render, 5100)
+      return
+    }
+    delete confirming[name]
+    busy.add(name)
+    render()
+    try {
+      await dispatcher.command(`remove ${name}`)
+    } catch (e) {
+      message = e.message
+    }
+    setTimeout(() => { busy.delete(name); refresh() }, 4000)
+  }
+
+  $('refresh').onclick = async () => {
+    $('refresh').disabled = true
+    try { await dispatcher.command('refresh') } catch (e) { message = e.message }
+    setTimeout(() => { $('refresh').disabled = false; refresh() }, 3000)
+  }
+
+  const refresh = async () => {
+    try {
+      const [found, status] = await Promise.all([dispatcher.records({ kind: 'board', limit: 1 }), dispatcher.status()])
+      if (found[0]) board = found[0].payload
+      running = Boolean(status?.local?.alive || status?.running)
+      message = board ? '' : running ? 'Reading the repository…' : ''
+      render()
+    } catch (e) {
+      message = e.message
+      render()
+    }
+    clearTimeout(timer)
+    timer = setTimeout(refresh, busy.size ? 1500 : 6000)
+  }
+
+  refresh()
+</script>
+</body>
+</html>

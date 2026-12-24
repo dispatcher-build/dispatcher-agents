@@ -21,6 +21,12 @@ Agents are directories. Adding one is a pull request that adds
 6. **Deps in the base image where possible.** Extra `requirements.txt` entries
    install on every cold start. `requests`, `bs4`, `pandas`, `feedparser`,
    `boto3`, `httpx`, `lxml`, `yfinance` and the `anthropic` SDK are already there.
+7. **Signed by you.** `agent.json` carries `"author": "<your GitHub username>"`,
+   the account that opens the pull request. CI checks the two match, and the
+   author of an accepted agent cannot be changed later.
+8. **Only your agent.** The pull request adds or changes files under
+   `agents/<your-agent>/` and nothing else. Changes to the validator, the
+   workflow, the SDK or someone else's agent are sent back.
 
 ## Before you open the PR
 
@@ -44,8 +50,16 @@ fails on a traceback or an early exit.
 
 ## Review
 
-Every PR is reviewed by a human before merge. Merged agents are published to the
-hosted marketplace with your GitHub handle as the author. You keep copyright;
-the MIT license in this repo covers redistribution.
+Every PR is reviewed by a human before merge, and so is every later change to an
+accepted agent. Within minutes of the merge the agent appears in the Dispatcher
+app for every user, marked as a community agent with your GitHub username, and
+each person who adds it gets their own copy of the reviewed version. You keep
+copyright; the MIT license in this repo covers redistribution.
+
+## The scoreboard
+
+Every accepted agent is one point on the
+[builders scoreboard](https://dispatcher.build/scoreboard). Ties go to the
+builder whose agents were added more often.
 
 Questions: open a discussion at https://github.com/dispatcher-build/dispatcher-agents/discussions.

@@ -1,1 +1,0 @@
-# base image covers httpx + beautifulsoup4 + anthropic[bedrock]

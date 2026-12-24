@@ -1,0 +1,10 @@
+{
+  "name": "Indie Dev Desk",
+  "description": "What the developer community is saying, the day's AI news, and whether your site is up.",
+  "color": "#3b82f6",
+  "agents": [
+    "hn-radar",
+    "news-digest",
+    "site-sentinel"
+  ]
+}

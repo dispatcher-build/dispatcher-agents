@@ -1,8 +1,11 @@
 import argparse
 import getpass
+import hashlib
 import json
 import os
 import re
+import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -14,6 +17,9 @@ from pathlib import Path
 from .api import ApiError, Client, load_config, save_config
 
 AGENT_META = ".dispatcher.json"
+EXPECT_MISMATCH = 3
+SETUP_FAILED = 78
+DEPS_DIR = ".deps"
 
 
 def _client(args):
@@ -66,17 +72,59 @@ def cmd_bases(args):
 
 
 def cmd_pull(args):
-    client = _client(args)
-    agent_id = args.agent
-    dest = Path(args.dir or agent_id)
+    _pull(_client(args), args.agent, Path(args.dir or args.agent))
+
+
+def _fetch_code(client, agent_id):
+    return [(f["path"], client.read_file(agent_id, f["path"])) for f in client.list_files(agent_id)]
+
+
+def _write_code(files, dest):
     dest.mkdir(parents=True, exist_ok=True)
-    files = client.list_files(agent_id)
-    for f in files:
-        rel = f["path"]
-        content = client.read_file(agent_id, rel)
+    for rel, content in files:
+        parts = Path(rel).parts
+        if Path(rel).is_absolute() or ".." in parts:
+            sys.exit(f"refusing to write outside the worker directory: {rel}")
         target = dest / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _fingerprint(files, env_vars):
+    parts = {
+        "files": {rel: _sha(content) for rel, content in files},
+        "env": {key: _sha(value) for key, value in env_vars.items()},
+    }
+    return _sha(json.dumps(parts, sort_keys=True, separators=(",", ":"))), parts
+
+
+def _readable_env(client, agent_id):
+    env_vars = client.get_env(agent_id).get("env_vars", {})
+    masked = [k for k, v in env_vars.items() if isinstance(v, str) and v.startswith("••••")]
+    usable = {k: v for k, v in env_vars.items() if k not in masked and isinstance(v, str) and v != ""}
+    return usable, masked
+
+
+def cmd_fingerprint(args):
+    client = _client(args)
+    files = _fetch_code(client, args.agent)
+    env_vars, _ = _readable_env(client, args.agent)
+    digest, parts = _fingerprint(files, env_vars)
+    if args.save:
+        _write_code(files, Path(args.save))
+    manifest = client.get_manifest(args.agent)
+    manifest = manifest.get("manifest", manifest)
+    print(json.dumps({"digest": digest, "name": manifest.get("name") or "", **parts}))
+
+
+def _pull(client, agent_id, dest, files=None):
+    files = _fetch_code(client, agent_id) if files is None else files
+    _write_code(files, dest)
+    for rel, _ in files:
         print(f"pulled {rel}")
     (dest / AGENT_META).write_text(json.dumps({"agent_id": agent_id}, indent=2) + "\n")
     try:
@@ -183,8 +231,24 @@ def _fetch_github(owner, repo, subpath, ref, dest):
     return agent_dir
 
 
+DIRECTORY_SOURCE_RE = re.compile(r"^(?P<kind>pack|agent):(?P<slug>[a-z0-9][a-z0-9-]*)$")
+
+
+def _install_from_directory(client, kind, slug, ref):
+    try:
+        data = client.directory_install(kind, slug, ref)
+    except ApiError as e:
+        sys.exit(f"could not add {kind} '{slug}': {e}")
+    for agent in data.get("agents") or []:
+        print(f"added {agent['name']}  ({agent['id']})")
+    print("all stopped; nothing runs or bills until you start one: dispatcher start --agent <id>")
+
+
 def cmd_install(args):
     client = _client(args)
+    directory = DIRECTORY_SOURCE_RE.match(args.source)
+    if directory:
+        return _install_from_directory(client, directory["kind"], directory["slug"], args.ref)
     with tempfile.TemporaryDirectory() as tmp:
         parsed = _parse_source(args.source)
         if parsed is None:
@@ -254,7 +318,98 @@ def cmd_install(args):
     print(f"next: dispatcher start --agent {agent_id}")
 
 
+REMOTE_AGENTS_DIR = Path.home() / ".dispatcher" / "agents"
+
+
+def _sdk_path(explicit):
+    if explicit:
+        return explicit
+    if os.environ.get("DISPATCHKIT_SDK"):
+        return os.environ["DISPATCHKIT_SDK"]
+    import importlib.util
+    if importlib.util.find_spec("dispatchkit") is not None:
+        return None
+    repo_sdk = Path(__file__).resolve().parents[2] / "backend" / "dispatchkit-sdk"
+    return str(repo_sdk) if (repo_sdk / "dispatchkit").is_dir() else None
+
+
+def _install_requirements(dest):
+    listed = dest / "requirements.txt"
+    wanted = []
+    if listed.is_file():
+        wanted = [line.strip() for line in listed.read_text().splitlines() if line.strip() and not line.strip().startswith("#")]
+    deps = dest / DEPS_DIR
+    if not wanted:
+        shutil.rmtree(deps, ignore_errors=True)
+        return None
+    digest = _sha("\n".join(wanted) + "\n" + sys.version)
+    stamp = deps / ".stamp"
+    if stamp.is_file() and stamp.read_text().strip() == digest:
+        return deps
+    shutil.rmtree(deps, ignore_errors=True)
+    print(f"installing {len(wanted)} package(s) from requirements.txt")
+    result = subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--quiet",
+         "--target", str(deps), "-r", str(listed)],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        shutil.rmtree(deps, ignore_errors=True)
+        lines = [line.strip() for line in (result.stderr or result.stdout or "").splitlines() if line.strip()]
+        errors = [line for line in lines if line.startswith("ERROR")]
+        raise RuntimeError((errors or lines or ["pip failed"])[-1][:300])
+    stamp.write_text(digest)
+    return deps
+
+
+def _report_setup(client, agent_id, missing, hint):
+    try:
+        client.request("POST", f"/api/v2/agents/{agent_id}/heartbeat", {
+            "state": "needs_setup", "missing": missing, "hint": hint, "host": socket.gethostname(),
+        })
+    except ApiError as e:
+        print(f"warning: could not report the problem to the platform ({e})", file=sys.stderr)
+
+
+def _run_remote(args):
+    client = _client(args)
+    agent_id = args.remote
+    dest = Path(os.environ.get("DISPATCHER_AGENTS_DIR") or REMOTE_AGENTS_DIR) / agent_id
+    files = _fetch_code(client, agent_id)
+    try:
+        env_vars, masked = _readable_env(client, agent_id)
+    except ApiError as e:
+        sys.exit(f"could not read the worker's env: {e}")
+    if args.expect and _fingerprint(files, env_vars)[0] != args.expect:
+        print("the worker's code or settings changed since they were allowed on this computer; not running it", file=sys.stderr)
+        sys.exit(EXPECT_MISMATCH)
+    _pull(client, agent_id, dest, files)
+    try:
+        deps = _install_requirements(dest)
+    except RuntimeError as e:
+        hint = f"The packages in this worker's requirements.txt could not be installed on {socket.gethostname()}: {e}"
+        print(hint, file=sys.stderr)
+        _report_setup(client, agent_id, ["requirements.txt"], hint)
+        sys.exit(SETUP_FAILED)
+    env = dict(os.environ)
+    env.update(env_vars)
+    if masked:
+        print(f"note: secret values are not readable over the API, set them in the shell: {', '.join(masked)}", file=sys.stderr)
+    env["AGENT_ID"] = agent_id
+    env["DISPATCHKIT_REMOTE_URL"] = client.url
+    env["DISPATCHKIT_TOKEN"] = client.token
+    env.setdefault("AUTOMATION_MODE", "true")
+    sdk = _sdk_path(args.sdk)
+    extra = [str(p) for p in (sdk, deps) if p]
+    if extra:
+        env["PYTHONPATH"] = os.pathsep.join(extra + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
+    print(f"running {agent_id} from {dest}, reporting to {client.url}")
+    sys.exit(subprocess.call([sys.executable, "-u", "main.py"], cwd=dest, env=env))
+
+
 def cmd_run(args):
+    if args.remote:
+        return _run_remote(args)
     src = Path(args.dir or ".")
     if not (src / "main.py").is_file():
         sys.exit(f"no main.py in {src}/ — nothing to run")
@@ -347,17 +502,24 @@ def main():
     p.set_defaults(fn=cmd_push)
 
     p = sub.add_parser("install", help="install an agent from GitHub or a local directory")
-    p.add_argument("source", help="owner/repo/path, a github URL, or a local directory")
+    p.add_argument("source", help="pack:<name> or agent:<name> from the open directory, owner/repo/path, a github URL, or a local directory")
     p.add_argument("--as", dest="name", help="name for the new agent (defaults to the manifest name)")
     p.add_argument("--ref", default="", help="branch, tag or commit (defaults to main, then master)")
     p.add_argument("--base", help="base/department id to place the worker in (see `dispatcher bases`)")
     p.set_defaults(fn=cmd_install)
 
-    p = sub.add_parser("run", help="run the agent locally (LLM disabled unless --llm)")
+    p = sub.add_parser("run", help="run the agent locally (LLM disabled unless --llm); --remote <id> runs a hosted worker's code on this machine, reporting to the platform")
     p.add_argument("dir", nargs="?")
     p.add_argument("--llm", action="store_true")
+    p.add_argument("--remote", metavar="AGENT_ID", help="pull the worker from the platform and run it here as its live process (its env applies, LLM stays on)")
     p.add_argument("--sdk", help="path to the dispatchkit SDK if not pip-installed")
+    p.add_argument("--expect", metavar="FINGERPRINT", help="with --remote: run only if the worker's code and settings still match this fingerprint")
     p.set_defaults(fn=cmd_run)
+
+    p = sub.add_parser("fingerprint", help="print a fingerprint of a worker's code and settings as JSON")
+    p.add_argument("agent")
+    p.add_argument("--save", metavar="DIR", help="also write the fingerprinted files into DIR for review")
+    p.set_defaults(fn=cmd_fingerprint)
 
     for name, fn in (("start", cmd_start), ("stop", cmd_stop), ("status", cmd_status)):
         p = sub.add_parser(name, help=f"{name} the hosted agent")

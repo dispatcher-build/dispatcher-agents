@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Dev</title>
+<style>
+  :root { --accent:#d97757; }
+  * { box-sizing:border-box; }
+  body { padding:8px 12px; font-size:13.5px; }
+  .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12.5px; }
+  a { color:var(--link); text-decoration:none; } a:hover { text-decoration:underline; }
+  button, .btn { background:none; color:var(--text); border:1px solid var(--border-strong); border-radius:7px; padding:4px 9px; font:inherit; font-size:12.5px; cursor:pointer; white-space:nowrap; display:inline-flex; align-items:center; flex:none; }
+  button:hover, .btn:hover { border-color:var(--accent); text-decoration:none; }
+  button:disabled { opacity:.45; cursor:default; border-color:var(--border-strong); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--bg); font-weight:600; }
+  input { background:var(--inset); border:1px solid var(--border); border-radius:7px; padding:4px 9px; color:var(--text); font:inherit; font-size:13px; min-width:0; }
+  input:focus { outline:none; border-color:var(--accent); }
+  code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12.5px; background:var(--inset); border:1px solid var(--border); border-radius:4px; padding:0 4px; }
+  pre { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12.5px; background:var(--inset); border:1px solid var(--border); border-radius:8px; padding:10px; overflow:auto; margin:8px 0; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--faint); flex:none; display:inline-block; }
+  .dot.busy { background:var(--warn); animation:pulse 1.2s ease-in-out infinite; }
+  .dot.on { background:var(--ok); }
+  .dot.bad { background:var(--err); }
+  @keyframes pulse { 50% { opacity:.35; } }
+  .bar { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+  .bar .where { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--faint); user-select:all; }
+  .bar .host { color:var(--faint); }
+  .bar #path { flex:1 1 140px; max-width:360px; }
+  .msg { color:var(--err); overflow:hidden; text-overflow:ellipsis; flex:0 1 auto; max-width:30%; }
+  .ask { display:flex; align-items:center; gap:8px; margin-top:6px; }
+  .ask input { flex:1 1 auto; }
+  .said { margin-top:6px; color:var(--dim); line-height:1.5; white-space:pre-wrap; word-break:break-word; max-height:1.5em; overflow:hidden; cursor:pointer; }
+  .said.open { max-height:220px; overflow:auto; }
+  .said.doing { color:var(--faint); cursor:default; }
+  .appstate { padding:28px 0 16px; color:var(--dim); line-height:1.6; white-space:pre-wrap; word-break:break-word; }
+</style>
+</head>
+<body>
+  <div class="bar" id="session" style="display:none">
+    <span class="dot" id="dot"></span>
+    <b class="mono" id="branch"></b>
+    <span class="where mono" id="where"></span>
+    <span class="host mono" id="host"></span>
+    <input class="mono" id="path" autocomplete="off" spellcheck="false">
+    <span id="actions" style="display:contents"></span>
+    <span class="msg" id="msg"></span>
+  </div>
+  <form class="ask" id="ask" style="display:none">
+    <input id="task" autocomplete="off" placeholder="Ask Claude: make a change, show a demo, take a screenshot, open the PR">
+    <span id="askActions" style="display:contents"></span>
+  </form>
+  <div class="said" id="said" style="display:none"></div>
+  <div class="appstate" id="appState" style="display:none"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id)
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  const md = (s) => esc(s).split(/```/).map((part, i) => (i % 2 ? `<pre>${part.replace(/^\n/, '')}</pre>` : part.replace(/`([^`\n]+)`/g, '<code>$1</code>'))).join('')
+  const prLabel = (url) => { const m = /\/pull\/(\d+)/.exec(url || ''); return m ? `PR #${m[1]}` : 'PR' }
+
+  let view = null, running = false, timer = null
+  let shown = '', frameIssue = '', path = null, message = null, removing = 0
+  const last = {}
+  const pending = new Set()
+
+  const draw = (key, el, html, bind) => {
+    if (last[key] === html) return
+    last[key] = html
+    el.innerHTML = html
+    if (bind) bind(el)
+  }
+
+  const say = (text) => { message = text ? { text, at: stamp() } : null; render() }
+  const stamp = () => `${view?.app_state}${view?.app_url}${view?.pr_url}`
+
+  const send = async (text) => {
+    say('')
+    try {
+      const res = await dispatcher.command(text)
+      if (res?.id) pending.add(res.id)
+    } catch (e) {
+      say(e.message)
+    }
+    schedule(500)
+  }
+
+  const appUrl = () => (view?.app_url && !view.app_blocked ? `http://localhost:${view.port}${path ?? view.app_path ?? '/'}` : '')
+
+  const syncApp = async (reload) => {
+    const want = view.closed ? '' : appUrl()
+    if (!reload && want === shown && (want || !frameIssue)) return
+    const before = shown + frameIssue
+    if (!want) {
+      if (shown) dispatcher.preview('').catch(() => {})
+      shown = frameIssue = ''
+    } else {
+      try {
+        const res = await dispatcher.preview(want, { reload: Boolean(reload) })
+        shown = res && res.open ? want : ''
+        frameIssue = shown ? '' : 'unreachable'
+      } catch (e) {
+        shown = ''
+        frameIssue = 'unavailable'
+      }
+    }
+    if (before !== shown + frameIssue) render()
+  }
+
+  const go = () => {
+    if (!view) return
+    const base = `http://localhost:${view.port}`
+    let next = null
+    try {
+      const url = new URL($('path').value.trim() || '/', `${base}/`)
+      if (url.origin === base) next = url.pathname + url.search + url.hash
+    } catch (e) {}
+    if (!next) { $('path').value = path ?? view.app_path ?? '/'; return }
+    path = next
+    $('path').value = next
+    dispatcher.command(`open ${next}`).catch(() => {})
+    syncApp(true)
+  }
+  $('ask').onsubmit = (e) => {
+    e.preventDefault()
+    const text = $('task').value.trim()
+    if (!text) return
+    $('task').value = ''
+    send(text)
+  }
+  $('said').onclick = () => { if (!view?.busy) $('said').classList.toggle('open') }
+
+  $('path').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go() } }
+
+  const act = (word) => {
+    if (word === 'reload') return void syncApp(true)
+    if (word === 'remove') {
+      if (Date.now() - removing < 5000) { removing = 0; return void send(view.dirty ? 'close discard' : 'close') }
+      removing = Date.now()
+      setTimeout(render, 5100)
+      return void render()
+    }
+    if (word === 'tab') {
+      const url = `http://localhost:${view.port}${path ?? view.app_path ?? '/'}`
+      if (dispatcher.openApp) dispatcher.openApp(url).catch(() => {})
+      else window.open(url, '_blank', 'noopener')
+      return
+    }
+    send(word)
+  }
+
+  const appArea = (s) => {
+    const open = '<a href="#" data-act="tab">Open in a new tab</a>'
+    if (s.app_url && s.app_blocked) return `This app does not allow being shown inside another page (${esc(s.app_blocked)}). ${open}`
+    if (s.app_url && frameIssue === 'unreachable') return `This browser cannot reach port ${s.port} on the computer the app runs on. ${open}`
+    if (s.app_url && frameIssue) return `The app cannot be shown inside this page here. ${open}`
+    if (s.app_url) return ''
+    if (!running) return 'This session is not running. Open the Dispatcher desktop app on the computer that has the repository.'
+    if (s.app_state === 'starting') return md(s.app_note || 'Starting the app.')
+    if (s.app_state === 'failed') return md(s.app_note)
+    return 'The app is stopped.'
+  }
+
+  const renderSession = () => {
+    const s = view
+    $('session').style.display = ''
+    if (s.closed) {
+      draw('row', $('actions'), '')
+      $('branch').textContent = 'Closed. The branch is kept.'
+      for (const id of ['dot', 'where', 'host', 'path', 'appState', 'ask', 'said']) $(id).style.display = 'none'
+      return
+    }
+    if (s.app_path !== last.seenPath) { last.seenPath = s.app_path; if (path !== null && path !== s.app_path) { path = null; setTimeout(() => syncApp(true)) } }
+    $('ask').style.display = ''
+    $('task').disabled = !running
+    const shots = (s.shots || []).slice(-3).map((n) => `<a class="btn" href="#" data-shot="${esc(n)}" title="${esc(n)}">Screenshot</a>`).join('')
+    draw('ask', $('askActions'), (s.busy ? '<button type="button" data-act="stop">Stop</button>' : '<button class="primary">Ask</button>') + (s.shots_url ? shots : ''), (el) => {
+      for (const b of el.querySelectorAll('[data-act]')) b.onclick = () => act(b.dataset.act)
+      for (const b of el.querySelectorAll('[data-shot]')) b.onclick = (e) => { e.preventDefault(); const url = `${view.shots_url}/${encodeURIComponent(b.dataset.shot)}`; if (dispatcher.openApp) dispatcher.openApp(url).catch(() => {}); else window.open(url, '_blank', 'noopener') }
+    })
+    const said = s.busy ? (s.doing || 'Working') : s.answer
+    $('said').style.display = said ? '' : 'none'
+    $('said').classList.toggle('doing', Boolean(s.busy))
+    if (last.said !== said) { last.said = said; $('said').textContent = said; $('said').title = s.busy ? '' : 'Click to show the whole answer' }
+    const starting = running && s.app_state === 'starting'
+    $('dot').className = `dot ${!running ? '' : s.busy ? 'busy' : s.app_url ? 'on' : starting ? 'busy' : s.app_state === 'failed' ? 'bad' : ''}`
+    $('branch').textContent = s.branch
+    $('branch').title = `${s.ahead} ahead of ${s.base}, ${s.behind} behind, ${s.dirty} uncommitted`
+    $('where').textContent = s.path
+    $('where').title = `Worktree: ${s.path}`
+    $('host').textContent = `localhost:${s.port}`
+    if (document.activeElement !== $('path') && last.path !== (path ?? s.app_path)) $('path').value = last.path = path ?? s.app_path ?? '/'
+    const app = s.app_url
+      ? `<button data-act="reload" ${shown ? '' : 'disabled'}>Reload</button><button data-act="tab">Open in a new tab</button><button data-act="down">Stop app</button>`
+      : `<button data-act="up" ${starting || !running ? 'disabled' : ''}>${starting ? 'Starting' : 'Start app'}</button>`
+    const merged = s.pr_state === 'merged'
+    const pr = s.pr_url
+      ? `<a class="btn" href="${esc(s.pr_url)}" target="_blank" rel="noopener">${prLabel(s.pr_url)}${merged ? ' merged' : s.pr_state === 'closed' ? ' closed' : ''}</a>${merged ? '' : `<button data-act="pr" ${running && s.ahead ? '' : 'disabled'}>Push</button>`}`
+      : `<button data-act="pr" ${running && s.ahead ? '' : 'disabled'}>Open PR</button>`
+    const confirming = Date.now() - removing < 5000
+    const remove = `<button data-act="remove" class="${merged && !confirming ? 'primary' : ''}" ${running && !s.busy ? '' : 'disabled'} title="Stops the app, removes this worktree and this worker${merged ? ', and deletes the merged branch' : '; the branch is kept'}">${confirming ? (s.dirty ? `Discard ${s.dirty} uncommitted and remove` : 'Click again to remove') : merged ? 'Remove worktree' : 'Remove'}</button>`
+    draw('row', $('actions'), app + pr + remove, (el) => { for (const b of el.querySelectorAll('[data-act]')) b.onclick = () => act(b.dataset.act) })
+    $('msg').textContent = $('msg').title = message && message.at === stamp() ? message.text : ''
+    const area = appArea(s)
+    $('appState').style.display = area ? '' : 'none'
+    draw('area', $('appState'), area, (el) => { for (const b of el.querySelectorAll('[data-act]')) b.onclick = (e) => { e.preventDefault(); act(b.dataset.act) } })
+  }
+
+  const render = () => { if (view) renderSession() }
+
+  const refresh = async () => {
+    try {
+      const [session, status, chat] = await Promise.all([
+        dispatcher.records({ kind: 'session', limit: 1 }),
+        dispatcher.status(),
+        pending.size ? dispatcher.chat({ limit: 20 }) : [],
+      ])
+      if (session[0]) {
+        if (!view && dispatcher.fullView) dispatcher.fullView(true).catch(() => {})
+        view = session[0].payload
+      }
+      running = Boolean(status?.local?.alive || status?.running)
+      for (const m of chat.messages || chat) {
+        if (!m.reply_to || !pending.delete(m.reply_to)) continue
+        if (/^(There |Could not|Port \d+ is still|Rebasing|Pushed .* but|No Chrome|The screenshot|The app is not running|Claude is still|Give a path|The app is still)/.test(m.text || '')) message = { text: m.text, at: stamp() }
+      }
+      render()
+      if (view) syncApp()
+    } catch (e) {
+      say(e.message)
+    }
+    schedule()
+  }
+
+  const schedule = (ms) => {
+    clearTimeout(timer)
+    const busy = pending.size || !view || view.busy || view.app_state === 'starting'
+    timer = setTimeout(refresh, ms ?? (busy ? 1500 : 5000))
+  }
+
+  refresh()
+</script>
+</body>
+</html>

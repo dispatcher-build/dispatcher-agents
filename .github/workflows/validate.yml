@@ -11,9 +11,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Check who built each agent
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          permission=$(gh api "repos/$REPO/collaborators/$PR_AUTHOR/permission" --jq .permission 2>/dev/null || echo none)
+          if [ "$permission" = "admin" ] || [ "$permission" = "write" ]; then
+            echo "$PR_AUTHOR maintains this repo; the authorship check is for contributors."
+            exit 0
+          fi
+          python3 validate_agents.py --root agents --authorship --base "$BASE_SHA" --pr-author "$PR_AUTHOR"
       - name: Install the SDK and the base-image dependency set
         run: |
           pip install ./dispatchkit-sdk
