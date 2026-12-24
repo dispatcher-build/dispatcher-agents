@@ -138,7 +138,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "name": {"type": "string", "description": "1-80 chars"},
-                "template_id": {"type": "string", "description": "Catalog agent to copy (e.g. site-monitor); omit for a blank DispatchKit skeleton"},
+                "template_id": {"type": "string", "description": "Catalog agent to copy (e.g. site-sentinel); omit for a blank DispatchKit skeleton"},
                 "base_id": {"type": "string", "description": "Place the worker in this base/department (see list_bases); defaults to the first base"},
                 "goal": {"type": "string", "description": "One-paragraph statement of what the worker is for"},
                 "env_vars": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Initial env vars / secrets"},
