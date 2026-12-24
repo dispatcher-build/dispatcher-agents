@@ -14,7 +14,7 @@ a development instance. Say which one you are on before creating or starting any
 1. `list_bases`, then `create_agent` (name, goal, `base_id`). It starts from the blank
    template: a skeleton `main.py` that does nothing useful. Never leave it in place.
 2. `write_file` the complete `main.py`, any `lib/*.py`, `requirements.txt`, `README.md`
-   (rendered as Instructions on the Overview) and `ui/index.html` when the worker
+   (rendered as Instructions on the Overview of a worker without a page) and `ui/index.html` when the worker
    takes input or files from the user. Whole files, never partial.
 3. `update_agent_manifest` with a one-sentence `goal`, the chat `commands` the worker
    handles, a `tick_interval` (15 for interface-driven workers) and `tags`.
@@ -38,7 +38,8 @@ a development instance. Say which one you are on before creating or starting any
 - `self.state` is a persisted dict; call `self.save_state()` after changing it outside a phase.
 - Output is `self.record(kind, payload, title=..., tags=[...], dedupe_key=...)`. Records are
   what the Overview shows. Put readable text in a payload key ending `_md`, or in `text`/`summary`.
-- `self.alert(title, payload, level="info"|"error")` badges the worker on the canvas. Use sparingly.
+- `self.alert(title, payload, level="info")` badges the worker on the canvas; use `level="error"` only when
+  something is broken. Always pass `level`: leaving it out means error and shows a red badge. Use sparingly.
 - Chat: `async def on_command(self, command)` returns a str or dict; fall back to
   `await super().on_command(command)`. `command["text"]` is the message.
 - LLM: `await self.ask_llm(prompt, system=..., stub=...)` and `await self.ask_json(...)`
@@ -62,20 +63,35 @@ a development instance. Say which one you are on before creating or starting any
 
 ## Interface contract (`ui/index.html`)
 
-One self-contained page, inline CSS and JS, no external scripts or fonts. It is the main
-panel of the worker's Overview, so build it as a finished product. `window.dispatcher` is
+One self-contained page, inline CSS and JS, no external scripts or fonts. It is the whole
+Overview tab: the app draws only its header bar (name, status, Start/Stop, tabs) above it,
+and nothing else of the worker is shown, so a page that wants a history list or a
+chat box draws it itself from `records()` and `command()`. Keep it to what
+the user acts on. `window.dispatcher` is
 injected, every call returns a Promise and rejects with the server's message:
 
 `command(text)`, `run(text?)`, `records({kind, limit})`, `chat({limit})`, `query(sql)`, `status()`,
-`uploads()`, `upload(file, name?)`, `readUpload(name)`, `removeUpload(name)`, `outputs()`, `download(name)`.
+`uploads()`, `upload(file, name?)`, `readUpload(name)`, `removeUpload(name)`, `outputs()`, `download(name)`,
+`dictate({lang?})` (resolves `{text}` when the speaker stops; the app's page runs the browser's
+speech recognition because the sandboxed frame cannot use the microphone), `dictateStop()`,
+`onDictation(cb)` (`cb(text, final)` with the running transcript), `preview(url)` (shows an
+app running on the user's own computer, a `localhost` address only, in a panel above the
+page; `preview('')` hides it), `ready()` (see below).
 
 The sandbox has no `localStorage`. A page keeps its own state by uploading JSON
 (`upload(new Blob([json]), 'inputs.json')`) and reading it back with `readUpload`; the worker
 reads the same file from `data/uploads/`. Lists and tables come from `query(sql)` against the
 worker's SQLite store, which the platform can read even while the worker is stopped.
 
-The frame grows to the page's content height and the Overview scrolls as one document:
-no fixed page heights, no `100vh` sections, no outer scrollbar. Drop zones must be
+Call `dispatcher.ready?.()` once the page has drawn its real data (after the first
+`records`/`readUpload` answers): the app keeps the page hidden until then, so the user
+never sees an empty first render. A page that never calls it is shown as soon as it loads.
+
+By default the page sits in a centred 960px column with the app's padding around it.
+`<meta name="dispatcher-page" content="full">` in `<head>` hands it the whole tab
+instead: no column, no padding, full width, and at least the tab's height, so the page
+sets its own width and margins. Either way the frame grows to the page's content height
+and the tab scrolls as one document: no outer scrollbar inside the page. Drop zones must be
 block-level (`label { display:block }`), every user-supplied string is HTML-escaped,
 and errors are translated into plain language for a non-technical user.
 
@@ -83,9 +99,16 @@ Render current state on load (uploads, outputs, latest result), poll every few s
 while a run is in flight and show errors inline. Drive the primary action with
 `dispatcher.run('command text')`: it queues the command and starts one run, so the user
 never starts the worker by hand. A run-once worker drains its inbox before its tick, so
-the command reaches `on_command`, and the container exits when the job is done. Look: background `#0a0b0d`, panels `#121418`,
-1px borders `#23262d`, text `#e4e4e4`, muted `#8b8f98`, one accent colour, system-ui 13px,
-real copy, no emojis.
+the command reaches `on_command`, and the container exits when the job is done. Look: the app injects its theme into the frame as CSS variables on `<html>`,
+switching live between light and dark: `--bg`, `--panel`, `--inset`, `--border`, `--border-strong`,
+`--text`, `--dim`, `--faint`, `--link`, `--ok`, `--warn`, `--err`, plus a base `body` style
+(system-ui 14px, page background, page text). Use those variables for every neutral colour and
+never hardcode a grey, black or white; pick one accent colour of your own. Keep the page
+almost empty: usually the latest result, the one input the worker needs and one primary
+button. No page title or header (the app's header already shows the worker's name), no tabs,
+settings, stats, charts, help text or history list,
+no outer frame; a single column of plain sections. Add more only when the user asks.
+Real copy, no emojis.
 
 ## Definition of done
 

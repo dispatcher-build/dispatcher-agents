@@ -74,7 +74,7 @@ class Client:
             raise ApiError(0, f"cannot reach {self.url} ({e.reason})") from None
 
     def list_agents(self):
-        return self.request("GET", "/api/v2/agents/")
+        return self.request("GET", "/api/v2/agents/?mine=1")
 
     def list_bases(self):
         return self.request("GET", "/api/workspace").get("bases") or []
@@ -86,6 +86,21 @@ class Client:
         if color:
             body["color"] = color
         return self.request("POST", "/api/workspace/bases", body)
+
+    def delete_base(self, base_id, move_to=None):
+        query = {"id": base_id}
+        if move_to:
+            query["move_to"] = move_to
+        return self.request("DELETE", "/api/workspace/bases", params=query)
+
+    def directory_install(self, kind, slug, ref=""):
+        body = {"kind": kind, "slug": slug}
+        if ref:
+            body["ref"] = ref
+        return self.request("POST", "/api/directory/install", body)
+
+    def move_agent(self, agent_id, base_id):
+        return self.request("POST", "/api/workspace/workers/move", {"agent_id": agent_id, "base_id": base_id})
 
     def create_agent(self, name, template_id=None, goal=None, env_vars=None, cpu_limit=None, memory_limit_mb=None, base_id=None):
         body = {"name": name}

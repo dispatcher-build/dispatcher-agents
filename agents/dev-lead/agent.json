@@ -1,0 +1,52 @@
+{
+  "id": "dev-lead",
+  "name": "Dev Lead",
+  "version": 1,
+  "runtime": "python",
+  "entrypoint": "main.py",
+  "base_image": "dispatchkit-agent:latest",
+  "tick_interval": 60.0,
+  "api_port": 8080,
+  "chat_enabled": true,
+  "commands": [
+    {
+      "name": "status",
+      "description": "Every worktree: branch, state, ahead and behind, pull request"
+    },
+    {
+      "name": "conflicts",
+      "description": "Worktrees that are changing the same files"
+    },
+    {
+      "name": "order",
+      "description": "Which pull request to land first, and what to sync after"
+    },
+    {
+      "name": "cleanup",
+      "description": "Merged, empty and stale worktrees"
+    }
+  ],
+  "resources": {
+    "cpu_limit": 0.25,
+    "memory_limit_mb": 256
+  },
+  "env_vars": {
+    "DEV_REPO": "",
+    "DEV_BASE_BRANCH": "main"
+  },
+  "goal": "One board for every worktree of one of your repositories, on your own computer. It shows where each branch stands and its pull request, warns when two worktrees are changing the same files, says which pull request to land first and what to sync after, and lists finished worktrees you can remove. It reads git and GitHub only and never edits a branch.",
+  "schedule": {
+    "mode": "local"
+  },
+  "ai_enabled": false,
+  "tags": [
+    "dev",
+    "git",
+    "worktree",
+    "pull-requests",
+    "parallel"
+  ],
+  "requires_env": [
+    "DEV_REPO"
+  ]
+}

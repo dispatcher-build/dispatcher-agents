@@ -13,7 +13,7 @@ my-agent/
   main.py            # entrypoint — subclass dispatchkit.Agent
   requirements.txt   # extra deps ONLY (base image covers the common set)
   lib/               # your modules (on PYTHONPATH in the container)
-  ui/index.html      # optional custom interface — rendered on the worker's Interface tab
+  ui/index.html      # optional custom interface — the worker's whole Overview tab
   data/              # runtime state — never packaged/published
     state.json       #   persisted state (save_state/load_state)
     records.jsonl    #   structured output (self.record) — agent is the only writer
@@ -25,9 +25,10 @@ my-agent/
 ```
 
 `ui/index.html` is a self-contained page (inline CSS/JS) that gets a
-`window.dispatcher` bridge — `command`, `records`, `chat`, `query`, `status`, `uploads`, `upload`, `removeUpload`, `outputs`, `download` —
-injected before it runs; see the Custom Agents doc on dispatcher.build. Without the file the
-Interface tab is hidden. `data/store.db` is browsable read-only in the app's
+`window.dispatcher` bridge — `command`, `run`, `records`, `chat`, `query`, `status`, `uploads`, `upload`, `readUpload`, `removeUpload`, `outputs`, `download`, `ready` —
+injected before it runs; see the Custom Agents doc on dispatcher.build. With the file the page is
+the worker's whole Overview tab; without it the Overview is the app's default
+view (goal, message box, results). `data/store.db` is browsable read-only in the app's
 Database drawer and via `GET /api/v2/agents/{id}/db/*`.
 
 ## Container contract
@@ -136,8 +137,18 @@ agent still passes.
 
 The platform appends user messages to `data/inbox.jsonl`
 (`POST /api/v2/agents/{id}/command`); the SDK drains it every ~2s (independent
-of tick cadence) and calls `on_command(cmd)`. The reply is written as a
+of tick cadence) and calls `on_command(cmd)`. If `on_command` raises, the SDK
+writes an error reply (`That command failed: …`, `ok: false`) and still advances
+the inbox, so one bad command never replays forever or blocks the next one
+(2026-11-04). The reply is written as a
 `kind="reply"` record and surfaced in the Chat tab.
+
+`cmd` is a `Command`: the text the user typed, as a `str`, that also carries the
+inbox record's fields. Both `cmd.strip().lower() == "status"` and
+`cmd["text"]` / `cmd.get("meta")` work, and `super().on_command(cmd)` accepts it
+back. Before 2026-11-07 it was a plain dict, so handlers that treated it as text
+failed with `'dict' object has no attribute 'strip'`, and handlers that converted
+it with `str(cmd)` failed in the fallback with `'str' object has no attribute 'get'`.
 
 - Default behavior (no override): the SDK answers from your goal + state +
   recent records via the LLM — zero code for a conversational agent.
@@ -195,6 +206,15 @@ errors and 408/429/5xx (honouring `Retry-After`). Non-2xx raises
 user-configured URL instead of calling `requests`/`urllib` yourself.
 
 ## Manifest essentials (`agent.json`)
+
+`"kind": "app"` marks a worker whose page is the product and whose code does not need
+to run: the map shows it lit, not idle, and the app hides Start, Run now and Restart
+for it. Leave it out (or `"agent"`) for anything that works on a schedule or on demand.
+It is editable after install through `PUT /manifest`.
+
+`author` is the GitHub username of whoever contributed the agent to the open
+directory; it is what the catalog and the builders scoreboard credit. First-party
+agents leave it out.
 
 `tick_interval`, `resources.{cpu_limit, memory_limit_mb}`, `env_vars`
 (defaults — users override at install via the config UI; secret-looking keys

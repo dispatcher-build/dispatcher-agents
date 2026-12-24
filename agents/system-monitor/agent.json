@@ -1,0 +1,47 @@
+{
+  "id": "system-monitor",
+  "name": "System Monitor",
+  "version": 1,
+  "runtime": "python",
+  "entrypoint": "main.py",
+  "base_image": "dispatchkit-agent:latest",
+  "tick_interval": 10.0,
+  "api_port": 8080,
+  "chat_enabled": true,
+  "commands": [
+    {
+      "name": "status",
+      "description": "Memory, swap and processor right now",
+      "template": "status"
+    },
+    {
+      "name": "workers",
+      "description": "Which workers need attention",
+      "template": "workers"
+    },
+    {
+      "name": "close idle",
+      "description": "Close every dev server nobody is using",
+      "template": "close idle"
+    }
+  ],
+  "resources": {
+    "cpu_limit": 0.25,
+    "memory_limit_mb": 256
+  },
+  "env_vars": {
+    "MEMORY_ALERT_PERCENT": "75",
+    "SWAP_ALERT_PERCENT": "30"
+  },
+  "goal": "Keep watch over every worker on your account and over the computer it runs on, so the things you run never freeze it. Show which workers are not working as they should and let you start, stop or restart them; warn early when memory is filling up; let you close idle dev servers or quit the biggest programs. Runs on your own computer (Linux, Mac or Windows) and never stops anything by itself.",
+  "schedule": {
+    "mode": "local"
+  },
+  "ai_enabled": false,
+  "tags": [
+    "system",
+    "memory",
+    "monitor",
+    "local"
+  ]
+}
