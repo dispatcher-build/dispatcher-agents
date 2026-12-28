@@ -6,6 +6,13 @@ or run on hosted compute at [dispatcher.build](https://dispatcher.build).
 
 **Contributions welcome** — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Try a worker on your phone
+
+- [Follow-up Desk](https://dispatcher.build/build?worker=follow-up-desk) puts overdue tasks first.
+- [Quote Check](https://dispatcher.build/build?worker=quote-check) compares prices with shipping.
+
+Try the examples before signing up. Open the worker picker on [Dispatcher](https://dispatcher.build) for System Monitor. It runs on your computer and shows readings on your phone.
+
 ## What an agent is
 
 A directory with a manifest and an entrypoint:
@@ -28,7 +35,7 @@ state. The full contract is in [docs/AGENT_CONTRACT.md](docs/AGENT_CONTRACT.md).
 
 ```bash
 pip install ./dispatchkit-sdk -r requirements-agents.txt
-cd agents/hn-radar
+cd agents/site-monitor
 LLM_DISABLED=1 python3 -u main.py       # free: no LLM calls, stubbed answers
 ```
 
@@ -40,7 +47,7 @@ you passed, so you can iterate on the logic without spending anything.
 ```bash
 pip install ./cli
 dispatcher login
-dispatcher install dispatcher-build/dispatcher-agents/agents/hn-radar
+dispatcher install dispatcher-build/dispatcher-agents/agents/site-monitor
 ```
 
 Hosted runtime is metered per agent-minute. The source here is free forever;
@@ -51,6 +58,7 @@ you only pay if you want someone else's computer to keep it running.
 | Path | What |
 | --- | --- |
 | `agents/` | one directory per agent |
+| `archive/` | retired examples kept for reference |
 | `dispatchkit-sdk/` | the SDK agents import (`pip install ./dispatchkit-sdk`) |
 | `cli/` | the `dispatcher` CLI and MCP server (`pip install ./cli`) |
 | `validate_agents.py` | the contract checker CI runs on every PR |
