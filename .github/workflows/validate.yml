@@ -18,6 +18,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          SAME_REPOSITORY: ${{ github.event.pull_request.head.repo.id == github.event.repository.id }}
           GIT_TERMINAL_PROMPT: "0"
         shell: bash
         run: |
@@ -28,7 +29,15 @@ jobs:
           test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse "$GITHUB_SHA^1")" = "$BASE_SHA"
           test "$(git rev-parse "$GITHUB_SHA^2")" = "$HEAD_SHA"
-          if [[ "$ASSOCIATION" = OWNER || "$ASSOCIATION" = MEMBER ]] && git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- agents/; then
+          ulimit -v 786432
+          ulimit -t 90
+          if [[ "$SAME_REPOSITORY" = true ]] && git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- agents/; then
+            git diff --check "$BASE_SHA" "$GITHUB_SHA"
+            for name in review_submission.py worker_review.py; do
+              test "$(git cat-file -t "$GITHUB_SHA:$name")" = blob
+              test "$(git cat-file -s "$GITHUB_SHA:$name")" -le 1048576
+              git cat-file blob "$GITHUB_SHA:$name" | python3 -I -c 'import ast, sys; ast.parse(sys.stdin.read())'
+            done
             echo "Kit maintenance only. Maintainer review required. No worker credit."
             exit 0
           fi
@@ -39,6 +48,4 @@ jobs:
           if [[ "$ASSOCIATION" = OWNER || "$ASSOCIATION" = MEMBER ]]; then
             args+=(--maintenance)
           fi
-          ulimit -v 786432
-          ulimit -t 90
           python3 -I "$RUNNER_TEMP/review_submission.py" --base "$BASE_SHA" --candidate "$GITHUB_SHA" --author "$PR_AUTHOR" "${args[@]}"
