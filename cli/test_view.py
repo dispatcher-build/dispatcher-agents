@@ -1,9 +1,11 @@
+import shutil
+import subprocess
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
 from dispatcher_cli.main import _push_dir
@@ -11,6 +13,31 @@ from dispatcher_cli.view_builder import cmd_ui
 
 
 class PlainView(TestCase):
+    @skipUnless(shutil.which("node"), "Preview script test needs Node")
+    def test_preview_theme_checks_parent_origin_and_value(self):
+        fixture = Path(__file__).resolve().parent / "dispatcher_cli/view/fixture.js"
+        script = """
+const assert = require('node:assert/strict')
+const source = require('node:fs').readFileSync(process.argv[1], 'utf8')
+for (const [baseURI, origin] of [['file:///demo.html', 'null'], ['http://localhost:9000/demo', 'http://localhost:9000']]) {
+  const parent = {}
+  const root = { dataset: {}, style: {} }
+  let receive
+  const window = { addEventListener: (type, fn) => { if (type === 'message') receive = fn } }
+  require('node:vm').runInNewContext(source, {
+    URL, window, parent, document: {baseURI, documentElement: root}, __RECORDS__: []
+  })
+  const data = {appearance: 'dark'}
+  receive({source: parent, origin: 'https://other.invalid', data})
+  receive({source: {}, origin, data})
+  receive({source: parent, origin, data: {appearance: 'unknown'}})
+  assert.equal(root.dataset.theme, undefined)
+  receive({source: parent, origin, data})
+  assert.equal(root.dataset.theme, 'dark')
+}
+"""
+        subprocess.run(["node", "-e", script, str(fixture)], check=True)
+
     def test_default_init_and_preview_never_invoke_npm_or_rewrite_html(self):
         with TemporaryDirectory() as root, patch("dispatcher_cli.view_builder.compiler", side_effect=AssertionError), redirect_stdout(StringIO()):
             target = Path(root) / "ui/index.html"
