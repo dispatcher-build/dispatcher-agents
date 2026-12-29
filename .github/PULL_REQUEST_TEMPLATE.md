@@ -1,15 +1,17 @@
-## What this agent does
+## First run
 
-<!-- One or two sentences. What does it watch, and what does it tell the user? -->
+What decision does this help with? Give a sample input, expected result and what changes when one input changes. Include setup and missing access behaviour.
 
-## Checklist
+## Access and blast radius
 
-- [ ] `python3 validate_agents.py agents/<name>` passes
-- [ ] `python3 validate_agents.py agents/<name> --smoke --sdk ./dispatchkit-sdk` passes
-- [ ] Runs with no credentials of mine — any key the user needs is an empty env default
-- [ ] No `data/`, no vendored binaries, no committed secrets
-- [ ] `status` works in chat and is declared in `agent.json` commands
+- What files, credentials, linked workers and accounts can it read or change?
+- Which external services receive what data? What could reach other people?
+- What triggers a run, how much can it cost, and how does someone stop or undo it?
+- Why does it need any new dependency, model call or permission?
 
-## Anything a reviewer should know
+## Checks
 
-<!-- Rate limits, third-party terms of service, why it is worth running. -->
+- [ ] I ran `python3 validate_agents.py --review agents/<slug>`, fixed blockers and explained the other findings.
+- [ ] I tested my own code on a clean install. It contains no personal data, tokens, private previews or generated state.
+- [ ] A user can see what will happen before a paid run or an external action. The UI works on a narrow screen.
+- [ ] This PR touches one worker. New workers credit my GitHub login. Updates keep the original author.

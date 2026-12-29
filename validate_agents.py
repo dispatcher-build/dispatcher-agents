@@ -2,12 +2,11 @@
 """
 Validate agent *directories* against the DispatchKit contract.
 
-Self-contained on purpose: no imports from backend/src, no third-party deps, so
-the same file ships into the public agent directory repo and runs as its PR
-gate. (verify_registry.py is the sibling check for packages already in the
-registry DB; this one checks source trees before they get there.)
+The public kit includes review_submission.py and worker_review.py for the
+non-executing review path. The smoke and live options execute local code.
 
 Usage:
+  python validate_agents.py --review agents/my-worker   # check a submission without executing it
   python validate_agents.py backend/agents/*/        # explicit dirs
   python validate_agents.py --root agents            # every agent under a root
   python validate_agents.py --root agents --smoke    # also boot each agent
@@ -36,10 +35,11 @@ BAKED = {
 
 SECRET_KEY_RE = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|WEBHOOK_URL|WEBHOOK)S?$", re.I)
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.\w+")
-SLUG_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])?$")
+SLUG_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$")
+GITHUB_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 
 REQUIRED_MANIFEST_KEYS = ("id", "name", "entrypoint", "goal")
-NEVER_COMMIT = ("data", "__pycache__", ".venv", "venv", "node_modules", ".env")
+NEVER_COMMIT = ("data", "__pycache__", ".venv", "venv", "node_modules", ".env", ".worker-preview.html")
 MAX_FILE_BYTES = 512 * 1024
 
 
@@ -100,6 +100,16 @@ def check_manifest(agent_dir: Path, p: Problems) -> dict:
 
     if (manifest.get("coordination") or {}).get("event_bus_url"):
         p.error("coordination.event_bus_url must be null (there is no event bus in prod)")
+
+    author = manifest.get("author")
+    if author is not None and not (isinstance(author, str) and GITHUB_LOGIN_RE.match(author)):
+        p.error("author must be a GitHub username, the one that opens the pull request")
+
+    requires = manifest.get("requires_env")
+    if requires is not None:
+        env_names = set((manifest.get("env_vars") or {}))
+        if not isinstance(requires, list) or any(k not in env_names for k in requires):
+            p.error("requires_env must list names that exist in env_vars")
 
     tick = manifest.get("tick_interval")
     if isinstance(tick, (int, float)) and tick < 5:
@@ -189,7 +199,7 @@ def smoke(agent_dir: Path, sdk_path: str, seconds: float, p: Problems) -> None:
         "LLM_DISABLED": "1",
         "DRY_RUN": "1",
         "AGENT_API_PORT": "0",
-        "PYTHONPATH": f"{sdk_path}:{os.environ.get('PYTHONPATH', '')}".rstrip(":"),
+        "PYTHONPATH": os.pathsep.join(x for x in (sdk_path, os.environ.get("PYTHONPATH", "")) if x),
     }
     with tempfile.TemporaryDirectory() as data_dir:
         env["AGENT_DATA_DIR"] = data_dir
@@ -230,7 +240,7 @@ def live(agent_dir: Path, manifest: dict, sdk_path: str, seconds: float, p: Prob
         "LLM_DISABLED": "1",
         "DRY_RUN": "1",
         "AGENT_API_PORT": "0",
-        "PYTHONPATH": f"{sdk_path}:{os.environ.get('PYTHONPATH', '')}".rstrip(":"),
+        "PYTHONPATH": os.pathsep.join(x for x in (sdk_path, os.environ.get("PYTHONPATH", "")) if x),
     }
     with tempfile.TemporaryDirectory() as data_dir:
         env["AGENT_DATA_DIR"] = data_dir
@@ -309,9 +319,81 @@ def discover(root: Path) -> list:
     return sorted(d for d in root.iterdir() if d.is_dir() and (d / "agent.json").is_file())
 
 
+def manifest_author(text: str) -> str:
+    try:
+        author = json.loads(text).get("author")
+    except (ValueError, AttributeError):
+        return ""
+    return author.strip() if isinstance(author, str) else ""
+
+
+def check_authorship(root: Path, base: str, pr_author: str) -> list:
+    """For a pull request from outside the team: a new agent names the person who
+    opened the pull request as its author, and an existing agent keeps its author."""
+    problems = []
+    for agent_dir in discover(root):
+        if agent_dir.name == "_template":
+            continue
+        now = manifest_author((agent_dir / "agent.json").read_text())
+        shown = subprocess.run(
+            ["git", "show", f"{base}:./{agent_dir.as_posix()}/agent.json"],
+            capture_output=True, text=True,
+        )
+        if shown.returncode != 0:
+            if not now:
+                problems.append(f"{agent_dir.name}: add \"author\": \"{pr_author}\" to agent.json")
+            elif now.lower() != pr_author.lower():
+                problems.append(f"{agent_dir.name}: author is '{now}', but this pull request was opened by '{pr_author}'")
+        elif manifest_author(shown.stdout).lower() != now.lower():
+            problems.append(f"{agent_dir.name}: the author of an accepted agent cannot be changed")
+    return problems
+
+
+PACK_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+MAX_PACK_AGENTS = 12
+
+
+def validate_pack(pack_file: Path, agent_slugs: set) -> Problems:
+    p = Problems()
+    if not SLUG_RE.match(pack_file.stem):
+        p.error(f"pack file name '{pack_file.name}' must be lowercase kebab-case")
+    try:
+        pack = json.loads(pack_file.read_text())
+    except json.JSONDecodeError as e:
+        p.error(f"not valid JSON: {e}")
+        return p
+    if not isinstance(pack, dict):
+        p.error("a pack must be a JSON object")
+        return p
+    name = str(pack.get("name", "")).strip()
+    if not name or len(name) > 60:
+        p.error("name must be 1-60 characters")
+    description = str(pack.get("description", "")).strip()
+    if not description:
+        p.warn("no description")
+    elif len(description) > 200:
+        p.error("description must be 200 characters or fewer")
+    if pack.get("color") and not PACK_COLOR_RE.match(str(pack["color"])):
+        p.error("color must be a #rrggbb hex value")
+    members = pack.get("agents")
+    if not isinstance(members, list) or not members:
+        p.error("agents must be a non-empty list of agent directory names")
+        return p
+    if len(members) > MAX_PACK_AGENTS:
+        p.error(f"a pack holds at most {MAX_PACK_AGENTS} agents")
+    if len(set(members)) != len(members):
+        p.error("agents lists the same agent twice")
+    for member in members:
+        if member not in agent_slugs:
+            p.error(f"agent '{member}' is not in agents/")
+    return p
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate DispatchKit agent directories")
     parser.add_argument("dirs", nargs="*", type=Path, help="agent directories to check")
+    parser.add_argument("--review", action="store_true", help="review a community submission without running it")
+    parser.add_argument("--json", action="store_true", help="machine-readable output for --review")
     parser.add_argument("--root", type=Path, help="check every agent directory under this root")
     parser.add_argument("--smoke", action="store_true", help="also boot each agent with LLM_DISABLED=1")
     parser.add_argument("--smoke-seconds", type=float, default=8.0)
@@ -321,7 +403,36 @@ def main() -> int:
     parser.add_argument("--sdk", default=os.environ.get("DISPATCHKIT_SDK", ""),
                         help="path to the dispatchkit SDK if it is not pip-installed")
     parser.add_argument("--strict", action="store_true", help="treat warnings as failures")
+    parser.add_argument("--authorship", action="store_true",
+                        help="check only who built each agent under --root, against --base and --pr-author")
+    parser.add_argument("--base", default="", help="git commit the pull request is based on")
+    parser.add_argument("--pr-author", default="", help="GitHub username that opened the pull request")
     args = parser.parse_args()
+
+    if args.review:
+        if len(args.dirs) + bool(args.root) != 1 or args.smoke or args.live or args.authorship or args.strict:
+            parser.error("--review takes one worker or --root and optionally --json. It cannot run workers.")
+        from review_submission import run_local
+        targets = args.dirs
+        if args.root:
+            if not args.root.is_dir() or args.root.is_symlink():
+                parser.error("--root needs a directory without links")
+            targets = sorted(p for p in args.root.iterdir() if (p.is_dir() or p.is_symlink()) and not p.name.startswith(("_", ".")))
+            if not targets:
+                parser.error("no workers under --root")
+        return run_local(targets, args.json, bulk=bool(args.root))
+    if args.json:
+        parser.error("--json requires --review")
+
+    if args.authorship:
+        if not (args.root and args.base and GITHUB_LOGIN_RE.match(args.pr_author)):
+            print("--authorship needs --root, --base and --pr-author", file=sys.stderr)
+            return 2
+        problems = check_authorship(args.root, args.base, args.pr_author)
+        for problem in problems:
+            print(f"    ERROR   {problem}")
+        print("[FAIL] authorship" if problems else "[PASS] authorship")
+        return 1 if problems else 0
 
     targets = [d for d in args.dirs if d.is_dir()]
     if args.root:
@@ -348,9 +459,30 @@ def main() -> int:
         if args.strict and p.warnings:
             failed += 1
 
+    packs_dir = args.root.parent / "packs" if args.root else None
+    pack_files = sorted(packs_dir.glob("*.json")) if packs_dir and packs_dir.is_dir() else []
+    agent_slugs = {d.name for d in discover(args.root)} if args.root else set()
+    pack_failed = 0
+    for pack_file in pack_files:
+        p = validate_pack(pack_file, agent_slugs)
+        label = f"pack {pack_file.stem}"
+        if p.errors:
+            pack_failed += 1
+            print(f"[FAIL] {label}")
+        elif p.warnings:
+            print(f"[WARN] {label}")
+        else:
+            print(f"[PASS] {label}")
+        for e in p.errors:
+            print(f"    ERROR   {e}")
+        for w in p.warnings:
+            print(f"    warning {w}")
+
     print()
     print(f"{len(targets) - failed} of {len(targets)} agent(s) pass.")
-    return 1 if failed else 0
+    if pack_files:
+        print(f"{len(pack_files) - pack_failed} of {len(pack_files)} pack(s) pass.")
+    return 1 if failed or pack_failed else 0
 
 
 if __name__ == "__main__":

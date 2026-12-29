@@ -16,4 +16,4 @@ dispatcher = "dispatcher_cli.main:main"
 include = ["dispatcher_cli*"]
 
 [tool.setuptools.package-data]
-dispatcher_cli = ["*.md"]
+dispatcher_cli = ["*.md", "view/*.json", "view/*.js", "view/*.css", "view/*.html"]

@@ -62,20 +62,35 @@ a development instance. Say which one you are on before creating or starting any
 
 ## Interface contract (`ui/index.html`)
 
-One self-contained page, inline CSS and JS, no external scripts or fonts. It is the main
-panel of the worker's Overview, so build it as a finished product. `window.dispatcher` is
+One self-contained page, inline CSS and JS, no external scripts or fonts. It is the whole
+Overview tab: the app draws only its header bar (name, status, Start/Stop, tabs) above it,
+and nothing else of the worker is shown, so a page that wants a history list or a
+chat box draws it itself from `records()` and `command()`. Keep it to what
+the user acts on. `window.dispatcher` is
 injected, every call returns a Promise and rejects with the server's message:
 
 `command(text)`, `run(text?)`, `records({kind, limit})`, `chat({limit})`, `query(sql)`, `status()`,
-`uploads()`, `upload(file, name?)`, `readUpload(name)`, `removeUpload(name)`, `outputs()`, `download(name)`.
+`uploads()`, `upload(file, name?)`, `readUpload(name)`, `removeUpload(name)`, `outputs()`, `download(name)`,
+`dictate({lang?})` (resolves `{text}` when the speaker stops; the app's page runs the browser's
+speech recognition because the sandboxed frame cannot use the microphone), `dictateStop()`,
+`onDictation(cb)` (`cb(text, final)` with the running transcript), `preview(url)` (shows an
+app running on the user's own computer, a `localhost` address only, in a panel above the
+page; `preview('')` hides it), `ready()` (see below).
 
 The sandbox has no `localStorage`. A page keeps its own state by uploading JSON
 (`upload(new Blob([json]), 'inputs.json')`) and reading it back with `readUpload`; the worker
 reads the same file from `data/uploads/`. Lists and tables come from `query(sql)` against the
 worker's SQLite store, which the platform can read even while the worker is stopped.
 
-The frame grows to the page's content height and the Overview scrolls as one document:
-no fixed page heights, no `100vh` sections, no outer scrollbar. Drop zones must be
+Call `dispatcher.ready?.()` once the page has drawn its real data (after the first
+`records`/`readUpload` answers): the app keeps the page hidden until then, so the user
+never sees an empty first render. A page that never calls it is shown as soon as it loads.
+
+By default the page sits in a centred 960px column with the app's padding around it.
+`<meta name="dispatcher-page" content="full">` in `<head>` hands it the whole tab
+instead: no column, no padding, full width, and at least the tab's height, so the page
+sets its own width and margins. Either way the frame grows to the page's content height
+and the tab scrolls as one document: no outer scrollbar inside the page. Drop zones must be
 block-level (`label { display:block }`), every user-supplied string is HTML-escaped,
 and errors are translated into plain language for a non-technical user.
 
@@ -83,9 +98,37 @@ Render current state on load (uploads, outputs, latest result), poll every few s
 while a run is in flight and show errors inline. Drive the primary action with
 `dispatcher.run('command text')`: it queues the command and starts one run, so the user
 never starts the worker by hand. A run-once worker drains its inbox before its tick, so
-the command reaches `on_command`, and the container exits when the job is done. Look: background `#0a0b0d`, panels `#121418`,
-1px borders `#23262d`, text `#e4e4e4`, muted `#8b8f98`, one accent colour, system-ui 13px,
-real copy, no emojis.
+the command reaches `on_command`, and the container exits when the job is done. Look: the app injects its theme into the frame as CSS variables on `<html>`,
+switching live between light and dark: `--bg`, `--panel`, `--inset`, `--border`, `--border-strong`,
+`--text`, `--dim`, `--faint`, `--link`, `--ok`, `--warn`, `--err`, plus a base `body` style
+(system-ui 14px, page background, page text). Use those variables for every neutral colour and
+never hardcode a grey, black or white; pick one accent colour of your own. Choose the smallest layout that fits the work. For a single action,
+try one form and its result. For comparison or repeated decisions, include the
+context, filters and earlier results people need. Design a useful empty state,
+clear type hierarchy, narrow screens and keyboard focus. No duplicate app
+title, decorative cards or generic dashboard. Use real copy without emojis.
+Keep sorting, filtering, previews and recalculation in the browser. Never start
+a worker on page load.
+
+Start with inline HTML, CSS and JavaScript for a form, a report or one list. Choose Preact when several controls share changing state, such as a filter, a selected row and an editable valuation. Keep a working HTML view unless its interactions need the change.
+
+`dispatcher ui init <dir>` starts a plain HTML page with no build dependencies.
+For stateful pages use `dispatcher ui init <dir> --preact`, then
+`dispatcher ui watch <dir>` or `dispatcher ui build <dir>`. Edit
+`ui/worker.js` (JSX with Preact hooks) and `ui/worker.css`. The build inlines
+the runtime into `ui/index.html`. Upload all three files. Never send bare JSX
+as HTML. Simple views can stay plain HTML with inline CSS and JS. Test both
+themes and a phone width. Use `dispatcher ui preview <dir> --records sample.json`
+for a private offline check with saved records. Leave off `--records` to test
+empty states. No browser-side compiler, CDN or extra server.
+
+Keep one main action visible at a time. For multi-step tasks, show the inputs
+for the current step and let users revisit earlier steps without losing work.
+Let the Overview scroll long content. Keep secondary settings in a disclosure.
+Dispatcher supplies basic form and keyboard focus styles in a low-priority CSS
+layer. Use `data-stack` for a spaced column, `data-actions` for a wrapping row,
+`data-primary` on the main button and `data-hint` for supporting text. These are
+optional. The worker's own unlayered CSS takes precedence.
 
 ## Definition of done
 

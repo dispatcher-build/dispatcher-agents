@@ -1,0 +1,3 @@
+:root{--bg:#0a0b0d;--bg-raised:#141518;--bg-sunken:#070809;--bg-hover:#1c1d21;--border:#1f2024;--border-strong:#2e3036;--text:#e8eaed;--text-dim:#8b8f99;--text-faint:#5a5d66;--link:#5ba3f5;--ok:#10b981;--warn:#fbbf24;--danger:#f87171;}
+:root[data-theme="light"]{--bg:#f4f5f7;--bg-raised:#ffffff;--bg-sunken:#eaecf0;--bg-hover:#e6e8ec;--border:#e1e4e9;--border-strong:#c7cdd5;--text:#15171a;--text-dim:#5d6472;--text-faint:#8e96a3;--link:#2563eb;--ok:#047857;--warn:#b45309;--danger:#dc2626;}
+:root{--panel:var(--bg-raised);--inset:var(--bg-sunken);--dim:var(--text-dim);--faint:var(--text-faint);--err:var(--danger)}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 system-ui,sans-serif}

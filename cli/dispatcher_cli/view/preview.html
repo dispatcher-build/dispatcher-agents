@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worker preview</title>
+<style>
+:root{color-scheme:light dark;--bg:Canvas;--text:CanvasText;--panel:color-mix(in srgb,CanvasText 4%,Canvas);--border:color-mix(in srgb,CanvasText 15%,Canvas)}
+body{margin:0;color:var(--text);background:var(--bg);font:13px system-ui}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);padding:10px 16px;gap:12px}
+iframe{width:100%;height:calc(100dvh - 60px);display:block;border:none;background:var(--bg);margin:auto}
+button{color:inherit;background:var(--panel);border:1px solid var(--border);padding:7px 10px;border-radius:8px;cursor:pointer}
+</style>
+<header><span>Local preview · No worker runs</span><div><button id="theme">Theme</button> <button id="phone">Phone</button></div></header>
+<iframe title="Worker" sandbox="allow-scripts allow-forms allow-popups"></iframe>
+<script>
+const frame=document.querySelector("iframe")
+frame.srcdoc=__DOCUMENT__
+let dark=matchMedia("(prefers-color-scheme:dark)").matches
+const color=()=>{document.documentElement.style.colorScheme=dark?"dark":"light";frame.contentWindow.postMessage({appearance:dark?"dark":"light"},"*")}
+frame.onload=color
+document.querySelector("#theme").onclick=()=>{dark=!dark;color()}
+document.querySelector("#phone").onclick=e=>{const narrow=frame.style.maxWidth==="375px";frame.style.maxWidth=narrow?"":"375px";e.target.textContent=narrow?"Phone":"Full width"}
+</script>
