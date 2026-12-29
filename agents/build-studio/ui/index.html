@@ -1,0 +1,63 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+main{max-width:720px;margin:auto;padding:8px 0 28px}
+h2{font-size:19px;letter-spacing:-.4px;margin:0 0 6px}
+p{margin:0 0 14px;color:var(--dim);max-width:60ch}
+#open{background:var(--text);color:var(--bg);border-color:transparent;font-weight:600;padding:10px 18px;border-radius:9px}
+#status{font-size:13px;color:var(--dim);margin:12px 0 0;min-height:20px}
+.error{color:#de5a52!important}
+#takes{margin-top:26px;border-top:1px solid var(--border)}
+article{padding:14px 0;border-bottom:1px solid var(--border)}
+article strong{font-size:15px}
+article time,article span{font-size:13px;color:var(--dim);margin-left:8px}
+article div{font-size:13px;color:var(--dim);margin-top:2px}
+</style></head><body><main>
+<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><svg role="img" aria-label="Build Studio producer" viewBox="0 0 64 64" width="44" height="44" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="64" rx="17" fill="#c0f68b"/><g stroke="#172730" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 35v-4a20 20 0 0 1 40 0v5" fill="none"/><rect x="14" y="20" width="36" height="28" rx="10" fill="#f3ffe6"/><rect x="19" y="26" width="26" height="16" rx="6" fill="#172730"/><path d="M26 32v4m12-4v4" stroke="#c0f68b" stroke-width="4"/><rect x="7" y="30" width="8" height="14" rx="4" fill="#65c8a9"/><rect x="49" y="30" width="8" height="14" rx="4" fill="#65c8a9"/><path d="M53 43q0 11-16 10" fill="none"/><rect x="28" y="50" width="10" height="6" rx="3" fill="#172730"/><circle cx="45" cy="14" r="6" fill="#ff6558"/></g></svg><h2>Build Studio</h2></div>
+<p>Practice a demo, record your screen and camera, or stream a live build. It opens in your browser on the computer that runs it. For two screens, keep Studio on one display and share the other. Local recordings stay on your computer.</p>
+<button id="open" disabled>Open studio</button>
+<div id="status" role="status">Loading…</div>
+<section id="takes" hidden></section>
+</main><script>
+const api=window.dispatcher
+const $=id=>document.getElementById(id)
+let url='',asked=0
+function say(text,error=false){$('status').textContent=text;$('status').className=error?'error':''}
+$('open').onclick=async()=>{
+ try{
+  const result=await api.openApp(url)
+  if(result?.opened)say('Opened in your browser. If nothing appeared, allow pop-ups for Dispatcher and press the button again.')
+ }catch(e){say('Build Studio opens only on the computer that runs it.',true)}
+}
+async function load(){
+ try{
+  const [status,studio,takes,feedback]=await Promise.all([
+   api.status(),api.records({kind:'studio',limit:1}),api.records({kind:'take',limit:6}),api.records({kind:'feedback',limit:12})])
+  const alive=!!status.local?.alive&&status.local.state!=='needs_setup'
+  const fresh=studio[0]&&Date.parse(studio[0].ts)>Date.now()-86400000*30
+  const candidate=studio[0]?.payload?.url
+  url=alive&&fresh&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/[A-Za-z0-9_-]{20,64}\/$/.test(candidate)?candidate:''
+  $('open').disabled=!url
+  if(status.local?.state==='needs_setup')say('Build Studio is still setting up on '+(status.local.host||'your computer')+'. The first start installs its speech tools and can take a few minutes.')
+  else if(!alive)say('Build Studio is not running. Open the Dispatcher desktop app on your computer.',true)
+  else if(!url){
+   say('Getting ready…')
+   if(Date.now()-asked>20000){asked=Date.now();api.command('open').catch(()=>{})}
+  }
+  else if(!$('status').textContent.startsWith('Opened'))say('Running on '+(status.local.host||'your computer')+'.')
+  $('takes').replaceChildren()
+  $('takes').hidden=!takes.length
+  for(const {payload:t} of takes){
+   const article=document.createElement('article')
+   const add=(tag,text,parent=article)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
+   add('strong',t.topic||'Speech practice')
+   add('time',String(t.date||'').slice(0,16))
+   if(feedback.some(r=>r.payload.id===t.id))add('span','Reviewed')
+   add('div',t.text||'Saved on that computer')
+   $('takes').append(article)
+  }
+ }catch(e){say('Could not refresh.',true)}
+}
+load().finally(()=>window.dispatcher.ready?.())
+setInterval(()=>{if(!document.hidden)load()},5000)
+</script></body></html>

@@ -1,0 +1,5 @@
+av==19.1.0
+faster-whisper==1.2.1
+kokoro-onnx==0.7.0
+soundfile==0.14.0
+certifi==2026.11.20
