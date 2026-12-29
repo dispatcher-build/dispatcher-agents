@@ -102,7 +102,7 @@ def _push_dir(client, agent_id, src, quiet=False):
             continue
         rel = path.relative_to(src).as_posix()
         parts = path.relative_to(src).parts
-        if rel in (AGENT_META, "agent.json") or any(p.startswith(".") or p in ("__pycache__", "data", "logs") for p in parts):
+        if rel in (AGENT_META, "agent.json") or any(p.startswith(".") or p in ("__pycache__", "data", "logs", "node_modules") for p in parts):
             continue
         try:
             res = client.write_file(agent_id, rel, path.read_text())
@@ -319,6 +319,15 @@ def main():
     parser = argparse.ArgumentParser(prog="dispatcher", description="Author, sync, and run dispatcher.build agents")
     parser.add_argument("--url", help="override the dispatcher URL")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    from .view_builder import cmd_ui
+
+    p = sub.add_parser("ui", help="start a plain HTML view or bundle an interactive Preact view")
+    p.add_argument("action", choices=("init", "build", "watch", "preview"))
+    p.add_argument("dir", nargs="?", default=".")
+    p.add_argument("--preact", action="store_true", help="use JSX for controls that share state (init only)")
+    p.add_argument("--records", help="local JSON records for preview or watch")
+    p.set_defaults(fn=cmd_ui)
 
     p = sub.add_parser("login", help="store your personal access token")
     p.add_argument("--token")

@@ -19,7 +19,7 @@ TOOLS = [
     },
     {
         "name": "authoring_guide",
-        "description": "The worker authoring contract and build-test loop: SDK rules, files in/out, the ui/index.html bridge and visual standard. Read before writing worker code.",
+        "description": "Read before building a Dispatcher worker. Includes the open-source worker brief, first-run tests, SDK and interface contract.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -363,7 +363,11 @@ def call_tool(client, name, args):
             "note": "start_agent bills real agent-minutes here" if production else "local instance; nothing here bills",
         }
     if name == "authoring_guide":
-        return (Path(__file__).parent / "authoring_guide.md").read_text(encoding="utf-8")
+        here = Path(__file__).parent
+        return "\n".join(
+            (here / file).read_text(encoding="utf-8")
+            for file in ("worker_builder.md", "authoring_guide.md")
+        )
     if name == "upload_file":
         return client.upload_file(args["agent_id"], args["path"], name=args.get("name"))
     if name == "list_uploads":

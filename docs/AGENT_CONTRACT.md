@@ -5,6 +5,10 @@ Every agent is a self-contained directory running the DispatchKit SDK loop.
 `stock-research/` is the canonical full reference implementation.
 This file is generated from the Dispatcher monorepo's agent README; edit it there.
 
+## A useful first run
+
+Write `goal` as a short promise that names the input and the result. Give a new user a safe example, show the expected result and make it obvious what they can change. Try it without the author's account. Update the input and verify that the output follows. Explain any required access and the cost of running it.
+
 ## Directory layout
 
 ```
@@ -13,7 +17,7 @@ my-agent/
   main.py            # entrypoint — subclass dispatchkit.Agent
   requirements.txt   # extra deps ONLY (base image covers the common set)
   lib/               # your modules (on PYTHONPATH in the container)
-  ui/index.html      # optional custom interface — rendered on the worker's Interface tab
+  ui/index.html      # optional custom interface — the worker's whole Overview tab
   data/              # runtime state — never packaged/published
     state.json       #   persisted state (save_state/load_state)
     records.jsonl    #   structured output (self.record) — agent is the only writer
@@ -24,10 +28,13 @@ my-agent/
     out/             #   files you publish (self.publish) — linkable and downloadable
 ```
 
+Start with inline HTML, CSS and JavaScript for a form, a report or one list. Choose Preact when several controls share changing state, such as a filter, a selected row and an editable valuation. Keep a working HTML view unless its interactions need the change. `dispatcher ui init <dir>` writes one HTML page. Add `--preact` to start with JSX and use `dispatcher ui build <dir>` after edits.
+
 `ui/index.html` is a self-contained page (inline CSS/JS) that gets a
-`window.dispatcher` bridge — `command`, `records`, `chat`, `query`, `status`, `uploads`, `upload`, `removeUpload`, `outputs`, `download` —
-injected before it runs; see the Custom Agents doc on dispatcher.build. Without the file the
-Interface tab is hidden. `data/store.db` is browsable read-only in the app's
+`window.dispatcher` bridge — `command`, `run`, `records`, `chat`, `query`, `status`, `uploads`, `upload`, `readUpload`, `removeUpload`, `outputs`, `download`, `ready` —
+injected before it runs; see the Custom Agents doc on dispatcher.build. With the file the page is
+the worker's whole Overview tab; without it the Overview is the app's default
+view (goal, message box, results). `data/store.db` is browsable read-only in the app's
 Database drawer and via `GET /api/v2/agents/{id}/db/*`.
 
 ## Container contract

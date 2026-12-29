@@ -2,28 +2,43 @@ name: Validate agents
 
 on:
   pull_request:
-  push:
     branches: [main]
+
+permissions: {}
 
 jobs:
   contract:
     name: Agent contract
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install the SDK and the base-image dependency set
+      - name: Review proposed files with the base branch rules
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          GIT_TERMINAL_PROMPT: "0"
+        shell: bash
         run: |
-          pip install ./dispatchkit-sdk
-          pip install -r requirements-agents.txt
-      - name: Install any agent-specific requirements
-        run: |
-          for req in agents/*/requirements.txt; do
-            grep -qvE '^\s*(#|$)' "$req" && pip install -r "$req" || true
+          set -euo pipefail
+          git init --bare --quiet "$RUNNER_TEMP/objects.git"
+          export GIT_DIR="$RUNNER_TEMP/objects.git"
+          git fetch --quiet --depth=2 --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF"
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse "$GITHUB_SHA^1")" = "$BASE_SHA"
+          test "$(git rev-parse "$GITHUB_SHA^2")" = "$HEAD_SHA"
+          if [[ "$ASSOCIATION" = OWNER || "$ASSOCIATION" = MEMBER ]] && git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- agents/; then
+            echo "Kit maintenance only. Maintainer review required. No worker credit."
+            exit 0
+          fi
+          for name in review_submission.py worker_review.py; do
+            git cat-file blob "$BASE_SHA:$name" > "$RUNNER_TEMP/$name"
           done
-      - name: Check every agent against the contract
-        run: python3 validate_agents.py --root agents
-      - name: Boot each agent with the LLM disabled
-        run: python3 validate_agents.py --root agents --smoke --smoke-seconds 10
+          args=()
+          if [[ "$ASSOCIATION" = OWNER || "$ASSOCIATION" = MEMBER ]]; then
+            args+=(--maintenance)
+          fi
+          ulimit -v 786432
+          ulimit -t 90
+          python3 -I "$RUNNER_TEMP/review_submission.py" --base "$BASE_SHA" --candidate "$GITHUB_SHA" --author "$PR_AUTHOR" "${args[@]}"

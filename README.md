@@ -61,7 +61,7 @@ you only pay if you want someone else's computer to keep it running.
 | `archive/` | retired examples kept for reference |
 | `dispatchkit-sdk/` | the SDK agents import (`pip install ./dispatchkit-sdk`) |
 | `cli/` | the `dispatcher` CLI and MCP server (`pip install ./cli`) |
-| `validate_agents.py` | the contract checker CI runs on every PR |
+| `validate_agents.py --review agents/<slug>` | local static submission report with the checks used in PRs |
 | `docs/AGENT_CONTRACT.md` | how to build one |
 
 ## License

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Latest result</title>
+<style>
+main { max-width: 720px; margin: auto; padding: 16px 8px; overflow-wrap: anywhere }
+h2 { font-size: 21px; line-height: 1.3; margin: 0 0 8px }
+#status, small { color: var(--text-dim, CanvasText) }
+pre { white-space: pre-wrap; font: inherit; margin: 18px 0 }
+button { font: inherit; border: 1px solid var(--border-strong, GrayText); border-radius: 8px; color: inherit; background: var(--bg-raised, Canvas); padding: 8px 14px; cursor: pointer }
+button:disabled { opacity: .6; cursor: wait }
+</style>
+</head>
+<body>
+<main>
+<h2 id="title">Latest result</h2>
+<p id="status" role="status">Checking for a result…</p>
+<pre id="result" hidden></pre>
+<button id="refresh" type="button">Refresh result</button>
+</main>
+<script>
+const el = id => document.getElementById(id)
+const refresh = async () => {
+  el("refresh").disabled = true
+  try {
+    const [last] = await dispatcher.records({limit: 1})
+    const data = last?.payload || {}
+    el("title").textContent = last?.title || "Latest result"
+    el("result").textContent = data.preview || data.text || data.summary || data.report_md || (last ? JSON.stringify(data, null, 2) : "")
+    el("result").hidden = !last
+    el("status").textContent = last ? (last.ts ? new Date(last.ts).toLocaleString() : "Most recent record") :
+      "Start the worker from the header, then refresh here. Hosted runs may cost money."
+  } catch {
+    el("status").textContent = "Could not load the latest result. Try refreshing."
+  } finally { el("refresh").disabled = false }
+}
+el("refresh").onclick = refresh
+refresh().finally(() => dispatcher.ready?.())
+</script>
+</body>
+</html>

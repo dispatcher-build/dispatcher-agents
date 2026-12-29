@@ -6,3 +6,5 @@ venv/
 agents/*/data/
 agents/*/logs/
 .DS_Store
+node_modules/
+.worker-preview.html
