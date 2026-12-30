@@ -1,0 +1,51 @@
+{
+  "id": "build-studio",
+  "name": "Build Studio \u00b7 Screen Recorder",
+  "author": "markwindsorr",
+  "goal": "Record a window or second screen with camera and mic, rehearse a demo with delivery tips, export marked MP4 clips or stream to one RTMP destination.",
+  "runtime": "python",
+  "version": 1,
+  "entrypoint": "main.py",
+  "base_image": "dispatchkit-agent:latest",
+  "category": "dev",
+  "kind": "agent",
+  "schedule": {
+    "mode": "local"
+  },
+  "tick_interval": 15,
+  "chat_enabled": true,
+  "commands": [
+    {
+      "name": "status",
+      "description": "Show recording and streaming status",
+      "template": "status"
+    },
+    {
+      "name": "open",
+      "description": "Refresh the studio link on Overview",
+      "template": "open"
+    }
+  ],
+  "tags": [
+    "screen recorder",
+    "live streaming",
+    "presentations",
+    "speech coach",
+    "video",
+    "Twitch",
+    "Kick",
+    "Rumble"
+  ],
+  "env_vars": {
+    "LLM_DISABLED": "1",
+    "SPEECH_AI": "none",
+    "ANTHROPIC_API_KEY": ""
+  },
+  "resources": {
+    "cpu_limit": 2,
+    "memory_limit_mb": 2048
+  },
+  "ai_enabled": false,
+  "icon": "\ud83c\udfac",
+  "color": "#85cb58"
+}

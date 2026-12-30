@@ -1,0 +1,514 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Speech Coach</title>
+<style>
+:root{color-scheme:dark light;--bg:#0f1114;--panel:#181b20;--text:#eceef1;--dim:#98a1ad;--border:#2a2f37;--red:#c8373d}
+@media(prefers-color-scheme:light){:root{--bg:#fbfaf8;--panel:#fff;--text:#16181c;--dim:#667080;--border:#dcdfe4}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:800px;margin:auto;padding:14px 20px 40px}
+button,select,textarea{font:inherit;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:9px;padding:8px 12px;min-width:0}
+button,select,summary{cursor:pointer}
+button:hover,select:hover{border-color:var(--dim)}
+button:disabled,select:disabled{cursor:default;opacity:.46}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--dim);outline-offset:2px}
+.row,nav,#guide{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+nav{border-bottom:1px solid var(--border);gap:26px;margin-bottom:20px}
+nav button{padding:10px 1px;background:none;color:var(--dim);border:0;border-radius:0;border-bottom:2px solid transparent}
+nav button[aria-pressed=true]{color:var(--text);border-color:currentColor;font-weight:600}
+h2{font-size:19px;letter-spacing:-.4px;margin:0 0 12px;line-height:1.3}
+textarea{background:var(--bg);resize:vertical;width:100%;padding:14px;margin:0 0 8px;font-size:16px}
+#topic{flex:1;max-width:100%}
+#studio{display:grid;grid-template-columns:minmax(170px,48%) minmax(0,1fr);gap:20px;align-items:center}
+#monitor{position:relative;aspect-ratio:16/9;border-radius:14px;background:#191e24;display:grid;place-items:center;overflow:hidden;color:#eceff2}
+#monitor video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#count{position:absolute;inset:0;display:grid;place-items:center;font:600 76px system-ui;background:#0008;color:#fff}
+#level{height:6px;border-radius:3px;background:var(--border);overflow:hidden;margin:2px 0 12px}
+#level i{display:block;height:100%;width:0;background:#3fa56b;transition:width .08s linear}
+label,time,#estimate,#status,.link,.summary{font-size:13px;color:var(--dim)}
+label{display:block}
+label select{display:block;width:100%;margin:4px 0 10px;color:var(--text)}
+.link{background:none;border:0;padding:4px}
+#generate,.primary{background:var(--text);color:var(--bg);border-color:transparent;font-weight:600}
+#record,#stop{background:var(--red);color:#fff;border:0;padding:9px 18px;border-radius:22px;font-weight:600}
+#status{margin:12px 0;min-height:20px}
+.error{color:#de5a52!important}
+#privacy{margin:12px 0;line-height:1.55}
+#privacy input{margin:0 6px 0 0;vertical-align:middle}
+#reader{font:26px/1.6 Georgia,serif;padding:18px 0;white-space:pre-wrap;overflow-wrap:anywhere;min-height:120px}
+#reader:focus{outline:1px solid var(--border);border-radius:8px}
+#reader:empty:before{content:attr(data-placeholder);color:var(--dim);font-size:.77em}
+#reader p{margin:0 0 1em}
+#tools{padding:12px 0;border-top:1px solid var(--border);margin-top:14px}
+#tools button{padding:5px 10px}
+#estimate{margin-right:auto}
+#guide{gap:14px;padding:0 0 20px;border-bottom:1px solid var(--border)}
+#face svg{width:76px;border-radius:50%;display:block}
+#guide label{margin-right:auto}
+#guide select{margin-bottom:0}
+#guide audio{width:100%;height:36px}
+.eyes,.mouth,.head{transform-box:fill-box;transform-origin:center}
+.mouth{transform:scaleY(.42)}
+@media(prefers-reduced-motion:no-preference){
+.eyes{animation:blink 4.8s infinite}.talk .head{animation:nod 3.3s ease-in-out infinite}
+@keyframes blink{0%,93%,97%,100%{transform:scaleY(1)}95%{transform:scaleY(.07)}}
+@keyframes nod{50%{transform:translateY(2px) rotate(1deg)}}}
+article{padding:18px 0;border-bottom:1px solid var(--border)}
+article strong{font-size:17px;letter-spacing:-.25px}
+article h3{font:600 14px/1.4 system-ui;margin:20px 0 5px}
+article p{font-size:16px;line-height:1.65;max-width:70ch;margin:0 0 10px}
+article .summary{margin:3px 0 10px}
+article video{width:100%;max-height:60vh;border-radius:12px;margin-top:12px;background:#000}
+#empty{color:var(--dim);padding:24px 0}
+@media(max-width:560px){#studio{grid-template-columns:1fr;gap:10px}#reader{font-size:23px}nav{gap:16px}}
+</style></head><body><main>
+<nav><a href="./" id="back" style="color:inherit">Studio</a><button id="readTab">Prepare</button><button id="recordTab">Record</button><button id="coachTab">Review</button></nav>
+<section id="studio" hidden>
+<div id="monitor"><video id="camera" autoplay muted playsinline></video><div id="count" hidden></div><button id="turnOn" hidden>Turn on camera and mic</button></div>
+<div>
+<div id="pickers"><label>Camera<select id="cameraPick"></select></label>
+<label>Microphone<select id="micPick"></select></label><div id="level" title="Microphone level"><i></i></div></div>
+<div class="row"><button id="record">● Record</button><button id="stop" hidden>■ Stop and save</button><strong id="clock"></strong></div>
+</div>
+</section>
+<label id="privacy" hidden><input id="coach" type="checkbox"><span id="privacyText"></span></label>
+<div id="status" role="status">Loading…</div>
+<div id="reading">
+<section id="writer"><h2>What would you like to explain?</h2>
+<textarea id="question" rows="2" maxlength="1800" aria-label="Article topic" placeholder="Ask a question or paste a news story…"></textarea>
+<div class="row"><select id="topic" aria-label="Topic ideas"></select><button id="news" class="link">Today’s news</button><select id="minutes" aria-label="Reading time"><option value="1">1 min</option><option value="3">3 min</option><option value="5">5 min</option><option value="10" selected>10 min</option><option value="12">12 min</option><option value="15">15 min</option></select><button id="generate">Generate article</button></div>
+</section>
+<div class="row" id="tools"><span id="estimate">Reading view</span><button id="restore" class="link" hidden>Previous article</button><button id="smaller" aria-label="Smaller text">A−</button><button id="larger" aria-label="Larger text">A+</button><button id="next" class="primary">Next · Record</button></div>
+<div id="reader" role="textbox" aria-multiline="true" aria-label="Article" contenteditable="plaintext-only" data-placeholder="Your article will appear here. You can also paste your own text and scroll at your own pace."></div>
+</div>
+<section id="takes" hidden>
+<div id="guide"><div id="face"></div><label>Spoken feedback<select id="voice"><option value="maya">Maya</option><option value="ellis">Ellis</option></select></label><button id="again">Practice again</button><audio id="player" controls hidden></audio></div>
+<div id="list"></div><div id="empty" hidden>No takes yet. Record one and it will appear here.</div>
+</section>
+</main><script>
+const lessons={
+ 'History':['Why did Britain and France lose political power during the 1956 Suez Crisis despite their military advantage?','How did the printing press change who held power in Europe?','What financed the rise of the Dutch Republic?'],
+ 'Geopolitics':['How does control of a shipping chokepoint translate into political leverage?','Why is semiconductor manufacturing concentrated in so few places?'],
+ 'Investing':['How can a growing company be a poor investment?','Why do bond prices fall when interest rates rise?','How did leverage turn a housing slump into the 2008 financial crisis?'],
+ 'Wars':['Why did logistics matter so much in Napoleon’s invasion of Russia?','How did the First World War reshape the Middle East?','How did the Korean War end in an armistice?'],
+ 'Politics':['How do electoral rules shape which parties win power?','Why do rival parties form coalition governments?','How did the US Senate filibuster evolve?'],
+ 'Macroeconomics':['How does a currency crisis reach a family’s grocery bill?','Why did the gold standard make the Great Depression harder to escape?','How does a central bank rate change reach a mortgage payment?'],
+ 'How the world works':['How did the shipping container reshape global trade?','What happens between tapping a credit card and a merchant getting paid?']
+}
+const $=id=>document.getElementById(id)
+const base=location.pathname.replace(/[^/]*$/,'')
+const LIMIT=1200,LEAD=3
+const saved=(key,fallback='')=>{try{return localStorage.getItem('speech.'+key)??fallback}catch(e){return fallback}}
+const keep=(key,value)=>{try{localStorage.setItem('speech.'+key,value)}catch(e){}}
+async function call(path,options){
+ let response
+ try{response=await fetch(base+path,options)}catch(e){throw new Error('Speech Coach is not running. Open the Dispatcher desktop app, then try again.')}
+ const data=await response.json().catch(()=>({}))
+ if(!response.ok)throw new Error(data.error||'Speech Coach could not complete that.')
+ return data
+}
+const post=(path,body,type)=>call(path,{method:'POST',body,headers:type?{'Content-Type':type}:{}})
+const json=(path,data)=>post(path,JSON.stringify(data),'application/json')
+
+let tab='read',state={assistant:'',takes:[],jobs:{}},stream=null,recorder=null,take=null,startedAt=0,counting=0
+let working=false,previousScript='',size=+saved('size',26),snaps=[],uploads=Promise.resolve(),uploadFailed=false,drawn='',online=true,lastTake=''
+const reader=$('reader')
+function say(text,error=false){$('status').textContent=text;$('status').className=error?'error':''}
+
+function portrait(name){
+ const maya=name==='maya'
+ return `<svg viewBox="0 0 200 200" role="img" aria-label="${maya?'Maya':'Ellis'}, illustrated coach" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+ <linearGradient id="light" x2=".88" y2=".4"><stop stop-color="${maya?'#ffc89f':'#cd9068'}"/><stop offset="1" stop-color="${maya?'#c97958':'#854327'}"/></linearGradient>
+ <linearGradient id="coat" x2=".4" y2="1"><stop stop-color="${maya?'#497b72':'#3a475f'}"/><stop offset="1" stop-color="${maya?'#184b4b':'#172336'}"/></linearGradient>
+ </defs>
+ <rect width="200" height="200" fill="${maya?'#eadcc9':'#cad8e0'}"/>
+ <circle cx="77" cy="82" r="72" fill="#fff" opacity=".22"/>
+ ${maya?'<path fill="#33252b" d="M51 63Q49 19 102 16Q153 17 153 79L165 162H36Z"/>':''}
+ <path fill="url(#coat)" d="M7 203Q12 162 55 155L100 143L148 156Q189 163 194 203"/>
+ <path fill="url(#light)" d="M80 113H120L122 150Q102 191 78 150Z"/>
+ <path fill="#50232a" opacity=".35" d="M80 119H120L121 142Q104 162 80 137Z"/>
+ <path fill="none" stroke="#fff" opacity=".3" stroke-width="2" d="M69 152Q100 199 131 152"/>
+ <g class="head">
+ <path fill="url(#light)" d="M59 85C39 70 48 116 61 110M141 85C161 70 152 116 139 110"/>
+ <path d="M57 79Q51 29 100 29Q149 29 143 79L138 111Q133 130 110 141Q100 146 90 141Q67 130 62 111Z" fill="url(#light)"/>
+ ${maya?`<path fill="#33252b" d="M52 94Q42 24 98 21Q157 13 148 97L135 75Q115 59 109 39Q94 63 63 65Z"/>
+ <path stroke="#70443d" fill="none" stroke-width="3" d="M61 54Q78 51 93 33M117 36Q124 55 140 62"/>
+ <g fill="none" stroke="#f4c068" stroke-width="3"><ellipse cx="54" cy="114" rx="5" ry="8"/><ellipse cx="146" cy="114" rx="5" ry="8"/></g>`:
+ `<path fill="#383337" d="M54 86L49 52Q43 34 68 31Q95 1 130 25Q156 31 146 87L137 79L132 52Q107 61 69 51L63 82Z"/>
+ <path stroke="#a2a2a5" stroke-width="5" fill="none" d="M56 62L59 84M144 62L140 84M68 41Q89 22 115 27"/>
+ <path fill="#423439" d="M61 96Q74 121 80 115Q100 105 120 115Q126 121 139 96Q139 141 103 146Q62 143 61 96Z"/>
+ <path fill="#a95b45" d="M80 119Q100 110 120 119L111 128H89Z"/>`}
+ <path stroke="#42272a" stroke-width="4" stroke-linecap="round" fill="none" d="M69 77Q78 72 89 76M111 76Q122 72 131 77"/>
+ <g class="eyes">
+ ${[79,121].map(x=>`<g transform="translate(${x} 86)"><path fill="#fff8ed" d="M-10 0Q-1 -8 10 0Q1 7 -10 0"/><circle r="4.7" fill="#37242b"/><circle cx="-1" cy="-2" r="1.35" fill="white"/><path d="M-10 0Q-1 -8 10 0" fill="none" stroke="#382025" stroke-width="1.7"/></g>`).join('')}</g>
+ <path d="M99 86L95 101Q100 105 105 101" stroke="#743628" opacity=".65" fill="none" stroke-width="2.1" stroke-linecap="round"/>
+ <g class="mouth"><path d="M85 116Q100 119 115 116Q100 130 85 116" fill="#782f32"/><path d="M87 117Q100 119 113 117Q100 122 87 117" fill="#fff9ef"/></g>
+ </g></svg>`
+}
+const showFace=()=>$('face').innerHTML=portrait($('voice').value)
+$('voice').value=saved('voice','maya')
+$('voice').onchange=()=>{keep('voice',$('voice').value);$('player').pause();$('player').hidden=true;showFace()}
+showFace()
+
+function render(){
+ const recording=!!take||!!counting
+ $('readTab').setAttribute('aria-pressed',String(tab==='read'))
+ $('recordTab').setAttribute('aria-pressed',String(tab==='record'))
+ $('coachTab').setAttribute('aria-pressed',String(tab==='review'))
+ for(const id of ['readTab','recordTab','coachTab'])$(id).disabled=recording
+ $('back').hidden=recording
+ $('studio').hidden=tab!=='record'
+ $('privacy').hidden=tab!=='record'||recording||!state.assistant
+ $('writer').hidden=tab!=='read'
+ $('reading').hidden=tab==='review'
+ $('takes').hidden=tab!=='review'
+ $('next').hidden=tab!=='read'
+ $('pickers').hidden=recording
+ $('record').hidden=recording
+ $('stop').hidden=!recording
+ $('record').disabled=!stream
+ $('turnOn').hidden=!!stream||tab!=='record'
+ $('camera').hidden=!stream
+ $('restore').hidden=recording||!previousScript
+ $('generate').disabled=$('news').disabled=working
+ reader.contentEditable=recording||working?'false':'plaintext-only'
+ $('privacyText').textContent='Coach after recording · '+state.assistant+' receives the transcript, voice measurements and 12 still frames. The recording stays on this computer.'
+}
+function go(name){
+ if(take||counting)return
+ tab=name
+ if(name==='record')openCamera();else closeCamera()
+ if(name!=='review'){$('player').pause();$('player').hidden=true}
+ say('')
+ render()
+ if(name==='review')refresh()
+}
+$('readTab').onclick=()=>go('read')
+$('recordTab').onclick=$('next').onclick=$('again').onclick=()=>go('record')
+$('coachTab').onclick=()=>go('review')
+
+function measure(){
+ const n=reader.textContent.trim().split(/\s+/).filter(Boolean).length
+ $('estimate').textContent=n?n+' words · '+Math.ceil(n/135)+' min read':'Reading view'
+}
+function article(text,remember=true){
+ if(remember)previousScript=reader.textContent.trim()
+ reader.replaceChildren()
+ for(const para of text.trim().split(/\n+/)){
+  if(!para.trim())continue
+  const p=document.createElement('p');p.textContent=para.trim();reader.append(p)
+ }
+ keep('script',text);measure();render()
+}
+reader.oninput=()=>{measure();keep('script',reader.innerText)}
+$('restore').onclick=()=>article(previousScript)
+const resize=change=>{size=Math.max(18,Math.min(44,size+change));reader.style.fontSize=size+'px';keep('size',size)}
+$('larger').onclick=()=>resize(2)
+$('smaller').onclick=()=>resize(-2)
+reader.style.fontSize=size+'px'
+
+for(const [name,questions] of Object.entries(lessons)){
+ const group=document.createElement('optgroup')
+ group.label=name
+ for(const q of questions)group.append(new Option(q,q))
+ $('topic').append(group)
+}
+$('topic').prepend(new Option('Topic ideas',''))
+$('topic').value=''
+$('topic').onchange=()=>{$('question').value=$('topic').value;if(!$('topic').value)$('question').focus()}
+$('minutes').value=saved('minutes','10')
+$('minutes').onchange=()=>keep('minutes',$('minutes').value)
+$('news').onclick=async()=>{
+ working=true;say('Loading headlines…');render()
+ try{
+  const {items}=await call('api/headlines')
+  if(!items.length)throw new Error('No headlines available. Paste dated reporting into the question box.')
+  $('headlines')?.remove()
+  const group=document.createElement('optgroup')
+  group.id='headlines';group.label='Today’s headlines'
+  for(const a of items)group.append(new Option(a.title,[a.title,'BBC',a.pubDate,a.description,a.link].join('\n')))
+  $('topic').options[0].after(group)
+  $('topic').value=group.firstElementChild.value
+  $('topic').onchange()
+  say('Headlines added to the topic list.')
+ }catch(e){say(e.message,true)}
+ working=false;render()
+}
+$('generate').onclick=async()=>{
+ const topic=$('question').value.trim()
+ if(!topic){say('Enter a topic first.',true);$('question').focus();return}
+ if(!state.assistant){say('Enable an assistant in the worker settings to write an article. You can paste your own text below.',true);return}
+ working=true;say('Writing your article with '+state.assistant+'. This can take several minutes.');render()
+ try{
+  const reply=await json('api/lesson',{topic,minutes:+$('minutes').value,speed:135})
+  article(reply.lesson);say(reply.text)
+ }catch(e){say(e.message,true)}
+ working=false;render()
+}
+
+function fill(select,devices,chosen,empty){
+ select.replaceChildren()
+ if(!devices.length)select.add(new Option(empty,''))
+ devices.forEach((d,i)=>select.add(new Option(d.label||select.dataset.name+' '+(i+1),d.deviceId)))
+ if(devices.some(d=>d.deviceId===chosen))select.value=chosen
+}
+async function listDevices(){
+ const all=await navigator.mediaDevices.enumerateDevices()
+ const settings=track=>track?.getSettings().deviceId||''
+ fill($('cameraPick'),all.filter(d=>d.kind==='videoinput'),settings(stream?.getVideoTracks()[0]),'No camera found')
+ fill($('micPick'),all.filter(d=>d.kind==='audioinput'),settings(stream?.getAudioTracks()[0]),'No microphone found')
+}
+$('cameraPick').dataset.name='Camera'
+$('micPick').dataset.name='Microphone'
+let audio=null,meterFrame=0
+function meter(){
+ cancelAnimationFrame(meterFrame)
+ audio?.close().catch(()=>{})
+ audio=null
+ if(!stream)return
+ audio=new AudioContext()
+ const analyser=audio.createAnalyser();analyser.fftSize=1024
+ audio.createMediaStreamSource(stream).connect(analyser)
+ const samples=new Float32Array(analyser.fftSize)
+ const bar=$('level').firstElementChild
+ const draw=()=>{
+  analyser.getFloatTimeDomainData(samples)
+  let power=0
+  for(const s of samples)power+=s*s
+  const db=10*Math.log10(power/samples.length+1e-10)
+  bar.style.width=Math.max(0,Math.min(100,(db+60)*1.9))+'%'
+  meterFrame=requestAnimationFrame(draw)
+ }
+ draw()
+}
+function closeCamera(){
+ stream?.getTracks().forEach(t=>t.stop())
+ stream=null;$('camera').srcObject=null;meter()
+}
+function deviceError(e){
+ if(e.name==='NotAllowedError'||e.name==='SecurityError')return 'Camera and microphone are blocked for this page. Allow them in your browser’s address bar, then press Turn on.'
+ if(e.name==='NotFoundError'||e.name==='OverconstrainedError')return 'No camera or microphone was found. Connect one, then press Turn on.'
+ if(e.name==='NotReadableError'||e.name==='AbortError')return 'The camera or microphone is in use by another app. Close it, then press Turn on.'
+ return 'Could not open the camera and microphone.'
+}
+async function openCamera(pick=false){
+ if(!navigator.mediaDevices?.getUserMedia){say('This browser cannot record. Use a current Chrome, Edge, Firefox or Safari.',true);return}
+ closeCamera()
+ const want=(key,extra)=>{const id=saved(key);return id?{deviceId:{exact:id},...extra}:Object.keys(extra).length?extra:true}
+ const video={width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},sound={echoCancellation:false}
+ try{
+  try{stream=await navigator.mediaDevices.getUserMedia({video:want('camera',video),audio:want('mic',sound)})}
+  catch(e){
+   if(e.name!=='OverconstrainedError'&&e.name!=='NotFoundError')throw e
+   stream=await navigator.mediaDevices.getUserMedia({video,audio:sound})
+   if(pick)say('That device is not connected. Using the default one.',true)
+  }
+  if(tab!=='record'){closeCamera();return}
+  $('camera').srcObject=stream
+  stream.getTracks().forEach(t=>t.onended=()=>{if(take)finish('The camera or microphone disconnected. Saved what was recorded.');else{closeCamera();say('The camera or microphone disconnected.',true);render()}})
+  await listDevices();meter()
+  if(!pick)say('')
+ }catch(e){closeCamera();say(deviceError(e),true)}
+ render()
+}
+$('turnOn').onclick=()=>openCamera()
+$('cameraPick').onchange=()=>{keep('camera',$('cameraPick').value);openCamera(true)}
+$('micPick').onchange=()=>{keep('mic',$('micPick').value);openCamera(true)}
+navigator.mediaDevices?.addEventListener?.('devicechange',()=>{if(stream&&!take)listDevices()})
+
+const shot=document.createElement('canvas');shot.width=400;shot.height=225
+function snap(){
+ const video=$('camera')
+ if(!take||!video.videoWidth)return
+ const ctx=shot.getContext('2d'),scale=Math.max(400/video.videoWidth,225/video.videoHeight)
+ const w=video.videoWidth*scale,h=video.videoHeight*scale
+ ctx.drawImage(video,(400-w)/2,(225-h)/2,w,h)
+ const at=Math.round((Date.now()-startedAt)/1000)
+ shot.toBlob(blob=>{if(blob&&take)snaps.push({at,blob})},'image/jpeg',.7)
+}
+async function sheet(){
+ if(!snaps.length)return null
+ const picks=[]
+ for(let i=0;i<12;i++)picks.push(snaps[Math.min(snaps.length-1,Math.floor((i+.5)*snaps.length/12))])
+ const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=900
+ const ctx=canvas.getContext('2d')
+ for(let i=0;i<12;i++){
+  const image=await createImageBitmap(picks[i].blob)
+  ctx.drawImage(image,(i%3)*400,Math.floor(i/3)*225)
+ }
+ const blob=await new Promise(done=>canvas.toBlob(done,'image/jpeg',.8))
+ return {blob,times:picks.map(p=>p.at).join(',')}
+}
+function tick(){
+ if(counting){
+  const left=Math.ceil((counting-Date.now())/1000)
+  $('count').textContent=left>0?left:''
+ }
+ if(!take){if(!counting)$('clock').textContent='';return}
+ const t=Math.floor((Date.now()-startedAt)/1000)
+ $('clock').textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0')
+ if(t>=LIMIT)finish('Stopped at 20 minutes and saved.')
+}
+setInterval(tick,200)
+setInterval(snap,5000)
+const pickType=()=>['video/webm;codecs=vp8,opus','video/webm;codecs=vp9,opus','video/webm','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t))||''
+$('record').onclick=async()=>{
+ if(!stream||take||counting)return
+ if(!window.MediaRecorder){say('This browser cannot record. Use a current Chrome, Edge, Firefox or Safari.',true);return}
+ counting=Date.now()+LEAD*1000
+ $('count').hidden=false
+ say('Get ready.')
+ render();tick()
+ await new Promise(done=>setTimeout(done,LEAD*1000))
+ $('count').hidden=true
+ if(!counting||!stream){counting=0;render();return}
+ try{
+  const mime=pickType()
+  const made=await json('api/begin',{topic:($('question').value.trim().split('\n')[0]||'Speech practice').slice(0,90),coach:$('coach').checked&&!!state.assistant,mime})
+  recorder=new MediaRecorder(stream,{mimeType:mime||undefined,videoBitsPerSecond:1800000,audioBitsPerSecond:96000})
+  take=made.id;snaps=[];uploads=Promise.resolve();uploadFailed=false;startedAt=Date.now()
+  recorder.ondataavailable=e=>{
+   if(!e.data.size)return
+   const id=take||made.id
+   uploads=uploads.then(()=>post('api/chunk/'+id,e.data,'application/octet-stream')).catch(()=>{uploadFailed=true})
+  }
+  recorder.start(2000)
+  setTimeout(snap,800)
+  say('Recording · Esc to stop')
+ }catch(e){take=null;say(e.message||'Could not start recording.',true)}
+ counting=0
+ render()
+}
+async function finish(note){
+ if(counting&&!take){counting=0;$('count').hidden=true;say('');render();return}
+ if(!take||!recorder)return
+ const id=take,active=recorder
+ recorder=null;take=null
+ say('Saving the take…');render()
+ await new Promise(done=>{active.onstop=done;try{active.stop()}catch(e){done()}})
+ await uploads
+ try{
+  if(uploadFailed)throw new Error('Part of the recording could not be saved. Check that Speech Coach is running, then record again.')
+  const frames=$('coach').checked && state.assistant ? await sheet().catch(()=>null) : null
+  if(frames)await post('api/frames/'+id+'?times='+frames.times,frames.blob,'image/jpeg').catch(()=>{})
+  await post('api/finish/'+id)
+  lastTake=id;tab='review';closeCamera()
+  say(note||'Saved. Checking your pace and pauses.')
+  $('takes').scrollIntoView({block:'start'})
+ }catch(e){say(e.message,true)}
+ snaps=[]
+ render();refresh()
+}
+$('stop').onclick=()=>finish()
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(take||counting))finish()})
+addEventListener('beforeunload',e=>{if(take){e.preventDefault();e.returnValue=''}})
+
+function draw(){
+ const key=JSON.stringify([state.takes,state.jobs,state.assistant])
+ if(drawn===key)return
+ drawn=key
+ const open=new Set([...document.querySelectorAll('article video')].map(v=>v.dataset.id))
+ $('list').replaceChildren()
+ $('empty').hidden=!!state.takes.length
+ state.takes.forEach((t,i)=>{
+  const article=document.createElement('article')
+  const add=(tag,text,parent=article)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
+  const header=add('div','');header.className='row'
+  add('strong',t.feedback?'Your delivery review':i?t.topic:'Latest recording',header)
+  add('time',t.date,header)
+  const job=state.jobs[t.id]
+  add('p',job||t.notes||'Saved on this computer').className='summary'
+  if(t.failed&&!job)add('p',t.failed).className='summary error'
+  const actions=add('div','');actions.className='row'
+  if(t.feedback){
+   const listen=add('button','Listen to feedback',actions)
+   listen.className='primary'
+   listen.onclick=()=>speak(t.id,listen)
+  }
+  if(t.video)add('button','▶ Replay',actions).onclick=()=>{
+   const shown=article.querySelector('video')
+   if(shown){shown.remove();return}
+   const video=document.createElement('video')
+   video.controls=true;video.playsInline=true;video.dataset.id=t.id;video.src=base+'take/'+t.id
+   video.onloadedmetadata=()=>{
+    if(video.duration!==Infinity){video.play().catch(()=>{});return}
+    video.ontimeupdate=()=>{video.ontimeupdate=null;video.currentTime=0;video.play().catch(()=>{})}
+    video.currentTime=1e101
+   }
+   article.append(video)
+  }
+  if(!t.feedback&&!job&&t.spoken){
+   const review=add('button',t.failed?'Retry coaching':'Review this take',actions)
+   review.disabled=!state.assistant
+   review.onclick=async()=>{review.disabled=true;try{await post('api/review/'+t.id);refresh()}catch(e){say(e.message,true)}}
+   add('p',state.assistant?'Review sends the transcript, voice measurements and 12 still frames to '+state.assistant+'.':'Enable an assistant in the worker settings for coaching.').className='summary'
+  }
+  for(const block of (t.feedback||'').split(/\n+/).filter(Boolean)){
+   const match=block.match(/^(Keep|Voice|Camera|Retake)\s*[—:–-]\s*(.*)/i)
+   if(match)add('h3',match[1])
+   add('p',match?match[2]:block)
+  }
+  if(open.has(t.id))actions.querySelectorAll('button').forEach(b=>{if(b.textContent==='▶ Replay')b.click()})
+  $('list').append(article)
+ })
+}
+let ctx=null,analyser=null,samples=null,mouthFrame=0
+const player=$('player')
+async function speak(id,button){
+ button.disabled=true
+ say('Preparing spoken feedback. The first time also downloads the voice.')
+ try{
+  const response=await fetch(base+'voice/'+id+'/'+$('voice').value)
+  if(!response.ok)throw new Error((await response.json().catch(()=>({}))).error||'Could not prepare the spoken feedback.')
+  if(player.src)URL.revokeObjectURL(player.src)
+  player.src=URL.createObjectURL(await response.blob())
+  player.hidden=false
+  await player.play().catch(()=>{})
+  say('')
+  $('guide').scrollIntoView({block:'nearest'})
+ }catch(e){say(e.message==='Failed to fetch'?'Speech Coach is not running. Open the Dispatcher desktop app, then try again.':e.message,true)}
+ button.disabled=false
+}
+player.onplay=async()=>{
+ const mouth=$('face').querySelector('.mouth')
+ $('face').className='talk'
+ if(!ctx){
+  ctx=new AudioContext()
+  analyser=ctx.createAnalyser();analyser.fftSize=512
+  samples=new Uint8Array(analyser.fftSize)
+  ctx.createMediaElementSource(player).connect(analyser).connect(ctx.destination)
+ }
+ await ctx.resume()
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ const move=()=>{
+  if(player.paused)return
+  analyser.getByteTimeDomainData(samples)
+  let power=0
+  for(const sample of samples)power+=(sample-128)**2
+  mouth.style.transform='scaleY('+(.4+Math.min(1.65,Math.sqrt(power/samples.length)*.16))+')'
+  mouthFrame=requestAnimationFrame(move)
+ }
+ move()
+}
+player.onpause=()=>{cancelAnimationFrame(mouthFrame);$('face').className='';const mouth=$('face').querySelector('.mouth');if(mouth)mouth.style.transform=''}
+
+let polling=false
+async function refresh(){
+ if(polling)return
+ polling=true
+ try{
+  state=await call('api/state')
+  if(!online){online=true;if($('status').textContent.includes('not running'))say('')}
+  draw()
+  if(lastTake&&!state.jobs[lastTake]&&tab==='review'&&$('status').textContent.startsWith('Saved.'))say('')
+ }catch(e){online=false;if(!take)say(e.message,true)}
+ polling=false
+ render()
+}
+setInterval(()=>{if(!take&&(Object.keys(state.jobs).length||!online))refresh()},1500)
+setInterval(()=>{if(!take&&!document.hidden)refresh()},15000)
+const script=saved('script')
+if(script.trim())article(script,false)
+measure();render()
+refresh().then(()=>{if($('status').textContent==='Loading…')say('')})
+</script></body></html>
