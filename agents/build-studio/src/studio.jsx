@@ -29,20 +29,20 @@ import {
 } from "lucide-react";
 import { mixer, request } from "./mixer";
 const plans = {
-  Dispatcher: [
-    "Show the task you keep doing by hand. What does it cost you each week?",
-    "Build one worker on screen. Explain the decision you’re making now.",
-    "Ask chat which edge case to try. Run it before you explain the answer.",
-    "Compare the old workflow with the result. What would you automate next?",
+  Tutorial: [
+    "Show the finished result first. What will viewers be able to do?",
+    "Walk through the trickiest step slowly. Explain why it matters.",
+    "Ask viewers what they would try next. Pause before you show them.",
+    "Show the result again. Give viewers one small task to try on their own.",
   ],
-  "Atlas Research": [
-    "Start with a question and a prediction. What would change your mind?",
-    "Show one source and build a chart. Explain the axes in plain English.",
-    "Ask chat to challenge one assumption. Change it and rerun the analysis.",
-    "Return to the prediction. Show what held up and what surprised you.",
+  Talk: [
+    "Open with a question your audience cares about. Give your answer in one sentence.",
+    "Tell a short story. What happened, and how did it change your mind?",
+    "Ask for a different point of view. Give an example someone might disagree with.",
+    "Return to your opening question. What should people remember tomorrow?",
   ],
 };
-const steps = ["Hook", "Build", "Involve chat", "Payoff"];
+const steps = ["Hook", "Example", "Engage", "Takeaway"];
 const time = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 const api = async (path, data) => {
   const res = await fetch(
@@ -231,7 +231,7 @@ function Studio() {
     [project, choose] = useState(
       Object.hasOwn(plans, localStorage.project)
         ? localStorage.project
-        : "Dispatcher",
+        : "Tutorial",
     ),
     [goal, write] = useState(localStorage.goal || ""),
     [step, advance] = useState(0),
@@ -245,7 +245,7 @@ function Studio() {
     try {
       setState(await api("state"));
     } catch {
-      alert("Studio offline. Check Speech Coach in Dispatcher.");
+      alert("Studio is offline. Restart Build Studio in the desktop app.");
     }
   };
   const change = (opts) => {
@@ -359,7 +359,7 @@ function Studio() {
       });
       const { id } = (created = await api("begin", {
         mime,
-        topic: project + " · " + (goal.trim() || "Build session"),
+        topic: title,
         coach: false,
         broadcast,
       }));
@@ -469,10 +469,9 @@ function Studio() {
     ] || "Shared source";
   const demo = active.screen && config.scene === "demo";
   const plan = plans[project];
+  const title = goal.trim() ? project + " · " + goal.trim() : project;
   const outline =
-    project +
-    " · " +
-    goal +
+    title +
     "\n" +
     plan.map((v, i) => steps[i] + " — " + v).join("\n");
   return (
@@ -607,7 +606,7 @@ function Studio() {
                 <div className="icon">
                   <Monitor />
                 </div>
-                <h2>What are you building?</h2>
+                <h2>What would you like to share?</h2>
                 <p>
                   Keep Studio here. Choose a window or your other display in the
                   share picker.
@@ -833,12 +832,12 @@ function Studio() {
             ))}
           </div>
           <label>
-            Today’s build
+            Your topic
             <input
               placeholder={
-                project === "Dispatcher"
-                  ? "Automate my morning inbox"
-                  : "Explore a dataset live"
+                project === "Tutorial"
+                  ? "How to edit a photo"
+                  : "What I learned this year"
               }
               value={goal}
               maxLength={70}
@@ -890,10 +889,10 @@ function Studio() {
                 : !active.mic
                   ? "You are recording without a microphone."
                   : quiet
-                    ? "Quiet mic. Check the meter, then explain what you’re trying next."
+                    ? "Quiet mic. Check the meter, then pick up your next cue."
                     : secs > 0 && secs % 90 < 12 && secs >= 90
-                      ? "Catch up new viewers. What changed, and what are you testing next?"
-                      : "Mark the moment you get a result. It could become a short clip."
+                      ? "Catch up new viewers. Sum up the main point in one sentence."
+                      : "Mark a moment worth sharing as a short clip."
               : "Use a separate window or screen. Anything visible on the shared display can appear in the video."}
           </p>
         </aside>

@@ -44,8 +44,19 @@ const run = async () => {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
-    await phone.getByRole("button", { name: "Atlas Research" }).click();
-    await phone.getByText(/Start with a question and a prediction/).waitFor();
+    await phone.getByText(/Show the finished result first/).waitFor();
+    await phone.getByRole("button", { name: "Talk", exact: true }).click();
+    await phone.getByText(/Open with a question/).waitFor();
+    await phone.getByLabel("Your topic").fill("How I got into hiking");
+    await phone.reload();
+    await phone.getByText(/Open with a question/).waitFor();
+    assert.equal(await phone.getByLabel("Your topic").inputValue(), "How I got into hiking");
+    await phone.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await phone.getByRole("button", { name: "Copy outline" }).click();
+    await phone.getByText("Copied", { exact: true }).waitFor();
+    const outline = await phone.evaluate(() => navigator.clipboard.readText());
+    assert.match(outline, /^Talk · How I got into hiking\nHook/);
+    assert.match(outline, /Takeaway .*Return to your opening question/);
     await phone.close();
     await p.goto(url);
     await o.setContent(
@@ -79,6 +90,7 @@ const run = async () => {
     await pixel(200, 20);
     await click("Switch source");
     await p.getByRole("button", { name: "Record", exact: true }).waitFor();
+    await p.getByLabel("Your topic").fill("Painting a sunrise");
     await click("Record");
     await p.waitForTimeout(1200);
     await click("Mark");
@@ -96,6 +108,7 @@ const run = async () => {
     await p.waitForTimeout(1200);
     await click("Stop & save");
     await p.locator(".library video").waitFor();
+    await p.getByRole("heading", { name: "Tutorial · Painting a sunrise" }).waitFor();
     await p.getByText("MP4").waitFor();
     const clip = await p.request.get(
       new URL(await p.getByText("MP4").getAttribute("href"), url).href,

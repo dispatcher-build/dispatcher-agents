@@ -2,7 +2,7 @@
   "id": "build-studio",
   "name": "Build Studio \u00b7 Screen Recorder",
   "author": "markwindsorr",
-  "goal": "Record a window or second screen with camera and mic, rehearse a demo with delivery tips, export marked MP4 clips or stream to one RTMP destination.",
+  "goal": "Record a window or second screen with camera and mic, rehearse a talk or tutorial with delivery tips, export marked MP4 clips or stream to one RTMP destination.",
   "runtime": "python",
   "version": 1,
   "entrypoint": "main.py",
