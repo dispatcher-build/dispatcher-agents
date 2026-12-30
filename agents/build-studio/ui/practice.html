@@ -101,7 +101,7 @@ const saved=(key,fallback='')=>{try{return localStorage.getItem('speech.'+key)??
 const keep=(key,value)=>{try{localStorage.setItem('speech.'+key,value)}catch(e){}}
 async function call(path,options){
  let response
- try{response=await fetch(base+path,options)}catch(e){throw new Error('Speech Coach is not running. Open the Dispatcher desktop app, then try again.')}
+ try{response=await fetch(base+path,options)}catch(e){throw new Error('Speech Coach is not running. Open the desktop app, then try again.')}
  const data=await response.json().catch(()=>({}))
  if(!response.ok)throw new Error(data.error||'Speech Coach could not complete that.')
  return data
@@ -466,7 +466,7 @@ async function speak(id,button){
   await player.play().catch(()=>{})
   say('')
   $('guide').scrollIntoView({block:'nearest'})
- }catch(e){say(e.message==='Failed to fetch'?'Speech Coach is not running. Open the Dispatcher desktop app, then try again.':e.message,true)}
+ }catch(e){say(e.message==='Failed to fetch'?'Speech Coach is not running. Open the desktop app, then try again.':e.message,true)}
  button.disabled=false
 }
 player.onplay=async()=>{
