@@ -1,0 +1,56 @@
+{
+  "id": "screen-recorder",
+  "name": "Screen Recorder",
+  "version": 1,
+  "runtime": "python",
+  "entrypoint": "main.py",
+  "base_image": "dispatchkit-agent:latest",
+  "tick_interval": 10.0,
+  "api_port": 8080,
+  "chat_enabled": true,
+  "commands": [
+    {
+      "name": "record",
+      "description": "Start recording the screen",
+      "template": "record"
+    },
+    {
+      "name": "stop",
+      "description": "Stop and save the recording",
+      "template": "stop"
+    },
+    {
+      "name": "status",
+      "description": "Whether it is recording, and for how long",
+      "template": "status"
+    }
+  ],
+  "resources": {
+    "cpu_limit": 0.25,
+    "memory_limit_mb": 256
+  },
+  "env_vars": {
+    "RECORDINGS_DIR": "~/Desktop/Recordings",
+    "RECORD_SCREEN": "auto",
+    "RECORD_WEBCAM": "auto",
+    "RECORD_MIC": "default_input",
+    "RECORD_FPS": "30",
+    "RECORD_HEIGHT": "1080",
+    "LLM_DISABLED": "1"
+  },
+  "goal": "Record a Linux screen with optional webcam, microphone and computer sound using GPU Screen Recorder and save a dated video on your Desktop.",
+  "schedule": {
+    "mode": "local"
+  },
+  "ai_enabled": false,
+  "tags": [
+    "recording",
+    "screen",
+    "video",
+    "webcam",
+    "local"
+  ],
+  "author": "markwindsorr",
+  "category": "dev",
+  "kind": "agent"
+}

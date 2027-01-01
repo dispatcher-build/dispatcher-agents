@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen Recorder</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0a0b0d; --raised: #141518; --hover: #1c1d21; --line: #1f2024; --line-strong: #2e3036;
+    --text: #e8eaed; --dim: #8b8f99; --faint: #5a5d66; --glass: rgba(20, 21, 24, .78);
+    --rec: #ff453a; --ok: #10b981; --shadow: 0 18px 48px rgba(0, 0, 0, .55);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      color-scheme: light;
+      --bg: #f4f5f7; --raised: #ffffff; --hover: #e6e8ec; --line: #e1e4e9; --line-strong: #c7cdd5;
+      --text: #14161a; --dim: #5d636e; --faint: #9aa1ad; --glass: rgba(255, 255, 255, .82);
+      --rec: #e5352b; --shadow: 0 18px 48px rgba(20, 24, 32, .16);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  button:disabled { cursor: default; }
+  button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+  .app { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 14px; padding: 18px 18px 16px; }
+  .stagewrap { min-height: 0; display: grid; place-items: center; container-type: size; }
+  .screen { position: relative; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #000; box-shadow: 0 0 0 1px var(--line-strong), var(--shadow); transition: box-shadow .35s ease; }
+  .screen.rec { box-shadow: 0 0 0 2px var(--rec), 0 0 44px color-mix(in srgb, var(--rec) 28%, transparent), var(--shadow); }
+  .screen.hold { box-shadow: 0 0 0 2px var(--dim), var(--shadow); }
+  .screen img { width: 100%; height: 100%; object-fit: contain; display: block; transition: opacity .3s ease, filter .3s ease; }
+  .screen.hold img { opacity: .55; filter: saturate(.4); }
+  .screen img:not([src]) { opacity: 0; }
+  .wait { position: absolute; inset: 0; display: grid; place-items: center; color: #8b8f99; font-size: 13px; pointer-events: none; }
+  .wait[hidden] { display: none; }
+  .stage { position: absolute; inset: 0; margin: auto; pointer-events: none; }
+  .cam { position: absolute; aspect-ratio: 16 / 9; pointer-events: auto; border-radius: 6px; cursor: grab; touch-action: none; box-shadow: 0 0 0 1.5px transparent; transition: box-shadow .15s ease, background .15s ease; }
+  .screen:hover .cam, .cam.drag { box-shadow: 0 0 0 1.5px #fff, 0 0 0 3px rgba(0, 0, 0, .45); }
+  .cam.drag { cursor: grabbing; background: rgba(255, 255, 255, .14); }
+  .cam i { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, .45); cursor: nwse-resize; opacity: 0; transition: opacity .15s ease; }
+  .screen:hover .cam i, .cam.drag i { opacity: 1; }
+
+  .foot { position: relative; display: grid; justify-items: center; gap: 8px; }
+  .msg { min-height: 18px; font-size: 12.5px; color: var(--dim); text-align: center; opacity: 0; transition: opacity .25s ease; max-width: 720px; overflow-wrap: anywhere; }
+  .msg.show { opacity: 1; }
+  .msg.err { color: var(--rec); }
+  .dock { position: relative; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 18px; width: min(100%, 980px); padding: 8px 10px; border-radius: 22px; background: var(--glass); border: 1px solid var(--line-strong); backdrop-filter: blur(18px); }
+  .side { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .side.end { justify-content: flex-end; gap: 12px; }
+
+  .chip { position: relative; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 11px; border-radius: 12px; color: var(--dim); min-width: 40px; transition: background .15s ease, color .15s ease; }
+  .chip:hover:not(:disabled), .chip.open { background: var(--hover); color: var(--text); }
+  .chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+  .chip span:empty { display: none; }
+  .chip.off { color: var(--faint); }
+  .chip svg .slash { display: none; }
+  .chip.off svg .slash { display: inline; }
+  .chip:disabled { opacity: .45; }
+  .chip u { position: absolute; left: 11px; right: 11px; bottom: 5px; height: 2px; border-radius: 2px; background: var(--line-strong); overflow: hidden; }
+  .chip u b { display: block; height: 100%; width: 0; background: var(--ok); transition: width .12s linear; }
+  .chip u b.hot { background: var(--rec); }
+  .chip.off u { visibility: hidden; }
+
+  .center { display: flex; align-items: center; gap: 10px; }
+  .go { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 2px var(--text); transition: transform .12s ease, opacity .15s ease; }
+  .go:hover:not(:disabled) { transform: scale(1.05); }
+  .go:active:not(:disabled) { transform: scale(.96); }
+  .go:disabled { opacity: .5; }
+  .go i { width: 36px; height: 36px; border-radius: 50%; background: var(--rec); transition: width .22s cubic-bezier(.3, 1.3, .5, 1), height .22s cubic-bezier(.3, 1.3, .5, 1), border-radius .22s ease; }
+  .go.on i { width: 18px; height: 18px; border-radius: 5px; }
+  .go.busy i { animation: breathe 1s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  .round { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--text); background: var(--hover); transition: opacity .2s ease, transform .2s ease, width .2s ease, margin .2s ease; }
+  .round[hidden] { display: grid; width: 0; margin-left: -10px; opacity: 0; transform: scale(.6); pointer-events: none; overflow: hidden; }
+  .round:disabled { opacity: .5; }
+
+  .clock { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .01em; color: var(--dim); display: flex; align-items: center; gap: 8px; }
+  .clock.rec { color: var(--text); }
+  .clock.rec::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--rec); animation: pulse 1.6s infinite; }
+  .clock.hold::before { animation: none; background: var(--dim); }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .clock:empty { display: none; }
+
+  .menu { position: absolute; bottom: calc(100% + 10px); min-width: 240px; max-width: 340px; padding: 6px; border-radius: 14px; background: var(--raised); border: 1px solid var(--line-strong); box-shadow: var(--shadow); z-index: 5; opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .14s ease, transform .14s ease; }
+  .menu.show { opacity: 1; transform: none; pointer-events: auto; }
+  .menu h3 { margin: 6px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+  .menu button { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; padding: 9px 10px; border-radius: 9px; text-align: left; }
+  .menu button:hover { background: var(--hover); }
+  .menu button small { color: var(--dim); font-size: 12px; }
+  .menu button.sel::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--text); flex: none; }
+  .menu button.sel small { display: none; }
+
+  .shade { position: fixed; inset: 0; background: rgba(0, 0, 0, .4); opacity: 0; pointer-events: none; transition: opacity .2s ease; z-index: 8; }
+  .shade.show { opacity: 1; pointer-events: auto; }
+  .sheet { position: fixed; top: 0; right: 0; bottom: 0; width: min(380px, 92vw); padding: 20px 20px 16px; background: var(--raised); border-left: 1px solid var(--line-strong); box-shadow: var(--shadow); transform: translateX(102%); visibility: hidden; transition: transform .26s cubic-bezier(.2, .8, .2, 1), visibility 0s .26s; z-index: 9; display: flex; flex-direction: column; }
+  .sheet.show { transform: none; visibility: visible; transition: transform .26s cubic-bezier(.2, .8, .2, 1); }
+  .sheet header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .sheet header strong { font-size: 15px; font-weight: 600; }
+  .sheet .list { flex: 1; overflow-y: auto; margin: 0 -8px; padding: 0 8px; }
+  .sheet h4 { margin: 18px 0 6px; font-size: 12px; font-weight: 600; color: var(--dim); }
+  .file { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .file span:last-child { color: var(--dim); }
+  .none { color: var(--dim); padding: 24px 0; }
+  .where { margin-top: 12px; font-size: 12px; color: var(--faint); overflow-wrap: anywhere; }
+
+  @media (max-width: 960px) {
+    .side:not(.end) .chip span { display: none; }
+    .chip { padding: 0 11px; }
+    .dock { gap: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="stagewrap">
+    <div class="screen" id="screen">
+      <img id="frame" alt="">
+      <div class="wait" id="wait">Starting the picture…</div>
+      <div class="stage" id="stage"><div class="cam" id="cam" hidden title="Drag to move, drag the dot to resize"><i id="grip"></i></div></div>
+    </div>
+  </div>
+  <div class="foot">
+    <div class="msg" id="msg" role="status"></div>
+    <div class="dock">
+      <div class="side">
+        <button class="chip" id="screenChip" type="button" data-menu="screen" title="Screen"><svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11v3"/></svg><span></span></button>
+        <button class="chip" id="webcamChip" type="button" data-menu="webcam" title="Webcam"><svg viewBox="0 0 16 16"><rect x="1.5" y="4" width="9" height="8" rx="1.8"/><path d="M10.5 7l4-2v6l-4-2"/><path class="slash" d="M2 14L14 2"/></svg><span></span></button>
+        <button class="chip" id="micChip" type="button" data-menu="mic" title="Microphone"><svg viewBox="0 0 16 16"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0010 0M8 12.5v2"/><path class="slash" d="M2 14L14 2"/></svg><span></span><u><b></b></u></button>
+        <button class="chip" id="systemChip" type="button" title="Computer sound"><svg viewBox="0 0 16 16"><path d="M2 6v4h2.5L8 13V3L4.5 6z"/><path d="M10.5 5.5a3.5 3.5 0 010 5M12.5 3.5a6.5 6.5 0 010 9"/><path class="slash" d="M2 14L14 2"/></svg><span></span><u><b></b></u></button>
+      </div>
+      <div class="center">
+        <button class="go" id="go" type="button" aria-label="Record" title="Record (Space)"><i></i></button>
+        <button class="round" id="pause" type="button" hidden aria-label="Pause" title="Pause (P)"><svg viewBox="0 0 16 16" id="pauseIcon"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg></button>
+      </div>
+      <div class="side end">
+        <span class="clock" id="clock"></span>
+        <button class="chip" id="saved" type="button" title="Recordings"><svg viewBox="0 0 16 16"><path d="M1.5 4.5a1 1 0 011-1h3l1.5 1.5h6.5a1 1 0 011 1v6a1 1 0 01-1 1h-11a1 1 0 01-1-1z"/></svg><span></span></button>
+      </div>
+      <div class="menu" id="menu"></div>
+    </div>
+  </div>
+</div>
+<div class="shade" id="shade"></div>
+<aside class="sheet" id="sheet" aria-label="Recordings">
+  <header><strong>Recordings</strong><button class="chip" id="close" type="button" aria-label="Close"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></header>
+  <div class="list" id="days"></div>
+  <div class="where" id="where"></div>
+</aside>
+<script>
+  const $ = (id) => document.getElementById(id)
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  const two = (n) => String(n).padStart(2, '0')
+  const clock = (s) => (s >= 3600 ? two(Math.floor(s / 3600)) + ':' : '') + `${two(Math.floor(s / 60) % 60)}:${two(Math.floor(s) % 60)}`
+  const size = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB'
+  const dayName = (d) => new Date(d + 'T12:00').toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })
+  const startTime = (name) => name.replace(/\.\w+$/, '').replace(/^(\d\d)-(\d\d)-(\d\d)$/, '$1:$2')
+
+  let view = null
+  let seen = 0
+  let busy = false
+  let changes = 0
+  let open = ''
+  let fade = 0
+
+  const say = (text, bad) => {
+    clearTimeout(fade)
+    $('msg').textContent = text || ''
+    $('msg').className = 'msg' + (text ? ' show' : '') + (bad ? ' err' : '')
+    if (text && !bad && !busy) fade = setTimeout(() => $('msg').classList.remove('show'), 5000)
+  }
+
+  const label = (list, id, none) => id === 'off' ? none : list.find((d) => d.id === id)?.label || none
+
+  const tick = () => {
+    const rec = view?.recording
+    $('clock').textContent = rec ? clock(view.elapsed + (view.paused ? 0 : (Date.now() - seen) / 1000)) : ''
+    $('clock').className = 'clock' + (rec ? ' rec' : '') + (view?.paused ? ' hold' : '')
+  }
+
+  const chip = (id, text, off) => {
+    $(id).querySelector('span').textContent = text
+    $(id).classList.toggle('off', !!off)
+    $(id).disabled = busy
+  }
+
+  const draw = () => {
+    if (!view) return
+    const rec = view.recording
+    $('screen').className = 'screen' + (view.paused ? ' hold' : rec ? ' rec' : '')
+    $('go').className = 'go' + (rec ? ' on' : '') + (busy ? ' busy' : '')
+    $('go').disabled = busy
+    $('go').setAttribute('aria-label', rec ? 'Stop and save' : 'Record')
+    $('go').title = rec ? 'Stop and save (Space)' : 'Record (Space)'
+    $('pause').hidden = !rec
+    $('pause').disabled = busy
+    $('pause').setAttribute('aria-label', view.paused ? 'Resume' : 'Pause')
+    $('pause').title = view.paused ? 'Resume (P)' : 'Pause (P)'
+    $('pauseIcon').innerHTML = view.paused ? '<path d="M5 3.5l7.5 4.5L5 12.5z" fill="currentColor"/>' : '<path d="M5.5 3.5v9M10.5 3.5v9"/>'
+    chip('screenChip', label(view.screens, view.choice.screen, 'No screen'), !view.screens.length)
+    chip('webcamChip', label(view.cameras, view.choice.webcam, 'Webcam off'), view.choice.webcam === 'off')
+    chip('micChip', view.choice.mic === 'default_input' ? 'Default mic' : label(view.mics, view.choice.mic, 'Mic off'), view.choice.mic === 'off')
+    chip('systemChip', '', !view.choice.system)
+    $('systemChip').title = view.choice.system ? 'Computer sound is recorded' : 'Computer sound is off'
+    const count = view.days.reduce((n, d) => n + d.files.length, 0)
+    $('saved').querySelector('span').textContent = count ? String(count) : ''
+    $('days').innerHTML = view.days.map((d) => `<h4>${esc(dayName(d.date))}</h4>` +
+      d.files.map((f) => `<div class="file"><span>${esc(startTime(f.name))}</span><span>${size(f.bytes)}</span></div>`).join('')).join('') || '<div class="none">Nothing recorded yet. Press the red button to start.</div>'
+    $('where').textContent = 'Saved in ' + view.folder
+    if (!drag) {
+      cam = view.choice.cam
+      $('cam').hidden = rec || busy || view.choice.webcam === 'off'
+      box()
+    }
+    if (open) menu(open)
+    tick()
+  }
+
+  const lists = () => ({
+    screen: ['Screen', view.screens.map((s) => ({ id: s.id, label: s.label, note: s.detail })), view.choice.screen],
+    webcam: ['Webcam', [...view.cameras, { id: 'off', label: 'Off' }], view.choice.webcam],
+    mic: ['Microphone', [...view.mics, { id: 'off', label: 'Off' }], view.choice.mic],
+  })
+
+  const menu = (kind) => {
+    const list = $('menu')
+    document.querySelectorAll('.chip.open').forEach((c) => c.classList.remove('open'))
+    if (!kind || !view) {
+      open = ''
+      list.classList.remove('show')
+      return
+    }
+    open = kind
+    const [title, items, chosen] = lists()[kind]
+    list.innerHTML = `<h3>${title}</h3>` + items.map((d) => `<button type="button" data-pick="${esc(d.id)}" class="${d.id === chosen ? 'sel' : ''}"><span>${esc(d.label)}</span>${d.note ? `<small>${esc(d.note)}</small>` : ''}</button>`).join('')
+    const from = $(kind + 'Chip')
+    from.classList.add('open')
+    list.style.left = Math.max(0, from.offsetLeft - 4) + 'px'
+    list.classList.add('show')
+  }
+
+  const sheet = (on) => {
+    $('sheet').classList.toggle('show', on)
+    $('shade').classList.toggle('show', on)
+  }
+
+  let cam = [80, 80, 20]
+  let drag = null
+
+  const box = () => {
+    const [x, y, w] = cam
+    const [sw, sh] = (view?.screens.find((s) => s.id === view.choice.screen)?.detail.match(/\d+/g) || [16, 9]).map(Number)
+    Object.assign($('stage').style, { aspectRatio: `${sw} / ${sh}`, width: sw * 9 > sh * 16 ? '100%' : 'auto', height: sw * 9 > sh * 16 ? 'auto' : '100%' })
+    Object.assign($('cam').style, { left: x + '%', top: y + '%', width: w + '%' })
+  }
+
+  $('cam').onpointerdown = (e) => {
+    const area = $('cam').parentElement.getBoundingClientRect()
+    drag = { size: e.target === $('grip'), px: e.clientX, py: e.clientY, from: [...cam], w: area.width, h: area.height }
+    $('cam').setPointerCapture(e.pointerId)
+    $('cam').classList.add('drag')
+  }
+  $('cam').onpointermove = (e) => {
+    if (!drag) return
+    const dx = (e.clientX - drag.px) / drag.w * 100
+    const dy = (e.clientY - drag.py) / drag.h * 100
+    const [x, y, w] = drag.from
+    if (drag.size) {
+      const fit = Math.min(60, x + w, y + w, Math.max(8, w - (dx + dy) / 2))
+      cam = [x + w - fit, y + w - fit, fit]
+    } else {
+      cam = [Math.min(100 - w, Math.max(0, x + dx)), Math.min(100 - w, Math.max(0, y + dy)), w]
+    }
+    box()
+  }
+  $('cam').onpointerup = $('cam').onpointercancel = () => {
+    if (!drag) return
+    const moved = cam.map(Math.round)
+    const same = moved.every((v, i) => v === drag.from[i])
+    drag = null
+    $('cam').classList.remove('drag')
+    if (!same) act('camera ' + moved.join(' '), '')
+  }
+
+  let live = ''
+  let idle = 0
+
+  const key = () => view.recording ? view.file : `idle|${view.choice.screen}|${view.choice.webcam}|${view.choice.cam}`
+
+  const frame = () => {
+    if (document.hidden || !view || busy || live === key()) return
+    live = key()
+    idle = 0
+    $('wait').hidden = false
+    $('frame').onload = () => { $('wait').hidden = true }
+    $('frame').onerror = () => { live = ''; setTimeout(frame, 1500) }
+    $('frame').src = '/live.mjpg?t=' + Date.now()
+  }
+
+  const down = 'The recorder is not answering. Start the Screen Recorder worker, then reload.'
+
+  let polling = false
+  const load = async () => {
+    if (document.hidden || busy || polling) return
+    polling = true
+    const generation = changes
+    try {
+      const snapshot = await (await fetch('/state.json', { cache: 'no-store', signal: AbortSignal.timeout(10000) })).json()
+      if (busy || generation !== changes) return
+      view = snapshot
+      seen = Date.now()
+      idle = view.watched ? 0 : idle + 1
+      if (idle >= 3) live = ''
+      const message = $('msg').textContent
+      if (message === down || message.startsWith('Connecting to the recorder') || message.startsWith('Lost contact.')) say('')
+      draw()
+      frame()
+    } catch (e) {
+      if (!busy && generation === changes) say(down, true)
+    } finally {
+      polling = false
+    }
+  }
+
+  const act = async (text, note) => {
+    if (busy) return
+    if (!view) { say('Connecting to the recorder… Check the preview and press Record again.'); await load(); return }
+    busy = true
+    changes++
+    menu('')
+    say(note || 'Updating recorder…')
+    draw()
+    try {
+      const res = await (await fetch('/do', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(305000), body: JSON.stringify({ text }) })).json()
+      view = res
+      seen = Date.now()
+      const bad = (text === 'record' && !res.recording) || /already running|did not|could not|no screen|there is no|install it/i.test(res.text)
+      say(bad || /^(stopped|saved)/i.test(res.text) ? res.text : '', bad)
+    } catch (e) {
+      view = null
+      $('go').disabled = false
+      $('go').classList.remove('busy')
+      say('Lost contact. Checking recording status before retrying…', true)
+    } finally {
+      busy = false
+      changes++
+    }
+    if (!view) { await load(); return }
+    live = ''
+    draw()
+    frame()
+  }
+
+  const meters = async () => {
+    if (document.hidden) return
+    try {
+      const levels = await (await fetch('/levels.json', { cache: 'no-store' })).json()
+      for (const key of ['mic', 'system']) {
+        const bar = $(key + 'Chip').querySelector('b')
+        bar.style.width = Math.round((levels[key] || 0) * 100) + '%'
+        bar.className = levels[key] > 0.95 ? 'hot' : ''
+      }
+    } catch (e) {}
+  }
+  setInterval(meters, 150)
+
+  const toggle = () => (view?.recording ? act('stop', 'Saving…') : act('record', 'Starting…'))
+  const hold = () => view?.recording && act(view.paused ? 'resume' : 'pause', '')
+
+  $('go').onclick = toggle
+  $('pause').onclick = hold
+  $('systemChip').onclick = () => view && act('system ' + (view.choice.system ? 'off' : 'on'), view.recording ? 'Switching sound…' : '')
+  $('saved').onclick = () => { menu(''); sheet(true) }
+  $('close').onclick = $('shade').onclick = () => sheet(false)
+
+  document.addEventListener('click', (e) => {
+    const from = e.target.closest('[data-menu]')
+    const pick = e.target.closest('[data-pick]')
+    if (pick && open) {
+      const kind = open
+      const id = pick.dataset.pick
+      menu('')
+      if (id !== lists()[kind][2]) act(`${kind} ${id}`, view.recording ? 'Switching…' : '')
+    } else if (from && !from.disabled) {
+      menu(open === from.dataset.menu ? '' : from.dataset.menu)
+    } else if (!e.target.closest('#menu')) {
+      menu('')
+    }
+  })
+
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (e.key === 'Escape') { menu(''); sheet(false) }
+    if (e.target.closest?.('button, input, select, textarea')) return
+    if (e.code === 'Space') { e.preventDefault(); toggle() }
+    if (e.key === 'p' || e.key === 'P') hold()
+  })
+
+  let ticks = 0
+  setInterval(() => {
+    ticks += 1
+    tick()
+    if (ticks % 3 === 0) load()
+  }, 1000)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && live) { live = ''; $('frame').onerror = null; $('frame').removeAttribute('src') }
+    load().then(frame)
+  })
+  load().then(frame)
+</script>
+</body>
+</html>
