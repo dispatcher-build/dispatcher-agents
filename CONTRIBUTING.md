@@ -27,4 +27,4 @@ Maintainers review usefulness, quality and security. Spam, abuse, deceptive side
 
 A [live worker](https://dispatcher.build/leaderboard) earns its original builder **10 points** plus **1 per distinct signed-in account that installs it**. Opening PRs, approval alone, revisions and repeat installs add no points. Hidden or withdrawn workers do not count. Users get their own copy of an approved release. Existing copies do not update automatically.
 
-You retain copyright. The repository MIT license covers redistribution. See [discussions](https://github.com/dispatcher-build/dispatcher-agents/discussions) for help.
+You retain copyright. The repository MIT license covers redistribution. See [discussions](https://github.com/dispatcher-build/dispatcher-workers/discussions) for help.

@@ -1,6 +1,6 @@
-# Dispatcher Agents
+# Dispatcher Workers
 
-An open directory of autonomous workers built on the DispatchKit agent contract.
+Choose a worker, review its access and add it to your map in [Dispatcher](https://dispatcher.build). Each worker has its own folder under [agents](agents/) with source and setup instructions.
 Every agent here is a plain directory of Python you can read, run locally, fork,
 or run on hosted compute at [dispatcher.build](https://dispatcher.build).
 
@@ -47,7 +47,7 @@ you passed, so you can iterate on the logic without spending anything.
 ```bash
 pip install ./cli
 dispatcher login
-dispatcher install dispatcher-build/dispatcher-agents/agents/site-monitor
+dispatcher install dispatcher-build/dispatcher-workers/agents/site-monitor
 ```
 
 Hosted runtime is metered per agent-minute. The source here is free forever;
