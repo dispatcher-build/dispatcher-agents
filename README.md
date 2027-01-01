@@ -1,69 +1,51 @@
 # Dispatcher Workers
 
-Choose a worker, review its access and add it to your map in [Dispatcher](https://dispatcher.build). Each worker has its own folder under [agents](agents/) with source and setup instructions.
-Every agent here is a plain directory of Python you can read, run locally, fork,
-or run on hosted compute at [dispatcher.build](https://dispatcher.build).
+**What did you have to check twice today?**
 
-**Contributions welcome** — see [CONTRIBUTING.md](CONTRIBUTING.md).
+A competitor changed a price. A release shipped. A service went down. Put a worker on your [Dispatcher map](https://dispatcher.build) to watch for the next change and tell you what happened.
 
-## Try a worker on your phone
+[Join Discord](https://discord.gg/FsNfs4AEYY) · [Browse the source](agents/) · [Share an idea](https://github.com/dispatcher-build/dispatcher-workers/discussions) · [Meet the builders](https://dispatcher.build/leaderboard)
 
-- [Follow-up Desk](https://dispatcher.build/build?worker=follow-up-desk) puts overdue tasks first.
-- [Quote Check](https://dispatcher.build/build?worker=quote-check) compares prices with shipping.
+## Give a worker its first job
 
-Try the examples before signing up. Open the worker picker on [Dispatcher](https://dispatcher.build) for System Monitor. It runs on your computer and shows readings on your phone.
+Choose a job below. The install page shows the worker’s access and schedule. Add your own copy, configure it and start it when you’re ready.
 
-## What an agent is
+| I want to know… | Try it on my map | Read the code |
+| --- | --- | --- |
+| Did that pricing page change? | [Website Change Monitor](https://dispatcher.build/install?agent=site-monitor) | [Source](agents/site-monitor) |
+| Did a competitor lower their price? | [Competitor Price Watch](https://dispatcher.build/install?agent=competitor-price-watch) | [Source](agents/competitor-price-watch) |
+| Is the outage on our vendor’s side? | [Vendor Status Watch](https://dispatcher.build/install?agent=vendor-status-watch) | [Source](agents/vendor-status-watch) |
+| Did a project we use ship a release? | [GitHub Repo Radar](https://dispatcher.build/install?agent=github-repo-radar) | [Source](agents/github-repo-radar) |
+| Where are people talking about us? | [Brand Mention Monitor](https://dispatcher.build/install?agent=brand-mention-monitor) | [Source](agents/brand-mention-monitor) |
 
-A directory with a manifest and an entrypoint:
+Want to see how a worker earns its place? Give Website Change Monitor a public changelog you already follow. When it reports a change, compare the result with the page. **What did it catch? What did it miss?** Bring that example to [Discord](https://discord.gg/FsNfs4AEYY).
 
-```
-my-agent/
-  agent.json         # identity, tick cadence, env config, chat commands
-  main.py            # subclasses dispatchkit.Agent
-  requirements.txt   # extra deps only
-  lib/               # your modules
-  ui/index.html      # optional custom interface
-```
+Hosted runs can incur charges. Check the worker’s requirements before connecting an account. Your copy stays yours when the original changes.
 
-The SDK owns the loop. You declare `@phase` methods (or override `observe / think / act`), emit
-findings with `self.record(...)`, and answer chat in `on_command(...)`. There is
-no cron and no `while True` — scheduling is phase timestamps in the agent's own
-state. The full contract is in [docs/AGENT_CONTRACT.md](docs/AGENT_CONTRACT.md).
+## Bring a problem to the community
 
-## Run one locally
+You can help without writing code. Start with something you did this week. A concrete example gives the next builder a way to test their work.
 
-```bash
-pip install ./dispatchkit-sdk -r requirements-agents.txt
-cd agents/site-monitor
-LLM_DISABLED=1 python3 -u main.py       # free: no LLM calls, stubbed answers
-```
+> Every Friday I check six supplier pages. I only care when a delivery date slips. Can a worker show me the old date, the new date and a link to the source?
 
-`LLM_DISABLED=1` is the way to develop: every `ask_llm` call returns the stub
-you passed, so you can iterate on the logic without spending anything.
+[Talk it through on Discord](https://discord.gg/FsNfs4AEYY) or [start a public discussion](https://github.com/dispatcher-build/dispatcher-workers/discussions). If something broke, [open an issue](https://github.com/dispatcher-build/dispatcher-workers/issues/new) with the worker name, what you tried and what you expected. Use sample data. Leave out credentials, customer details and private recordings.
 
-## Run one on hosted compute
+## Build the next worker
+
+Find a worker in [the library](agents/) that gets close. Improve it, or fork this repository and start from the template in your clone.
 
 ```bash
-pip install ./cli
-dispatcher login
-dispatcher install dispatcher-build/dispatcher-workers/agents/site-monitor
+cp -R agents/_template agents/my-worker
 ```
 
-Hosted runtime is metered per agent-minute. The source here is free forever;
-you only pay if you want someone else's computer to keep it running.
+Set the ID to `my-worker` and the author to your GitHub login in `agent.json`. Give the worker one useful job. Include a sample input, the result a new user should expect and what happens if access is missing.
 
-## Layout
+```bash
+python3 validate_agents.py --review agents/my-worker
+```
 
-| Path | What |
-| --- | --- |
-| `agents/` | one directory per agent |
-| `archive/` | retired examples kept for reference |
-| `dispatchkit-sdk/` | the SDK agents import (`pip install ./dispatchkit-sdk`) |
-| `cli/` | the `dispatcher` CLI and MCP server (`pip install ./cli`) |
-| `validate_agents.py --review agents/<slug>` | local static submission report with the checks used in PRs |
-| `docs/AGENT_CONTRACT.md` | how to build one |
+[Submit one worker per pull request](CONTRIBUTING.md). A reviewer checks the exact build before it can appear on the map. [Track your submission](https://dispatcher.build/submissions) and share a short demo in Discord so someone else can try it.
 
-## License
+The [builder leaderboard](https://dispatcher.build/leaderboard) credits the original author with 10 points for a live worker and 1 more for each distinct account that installs it.
 
-MIT — see [LICENSE](LICENSE).
+[Worker contract](docs/AGENT_CONTRACT.md) · [Python SDK](dispatchkit-sdk/) · [Command line tools](cli/) · [MIT license](LICENSE)
