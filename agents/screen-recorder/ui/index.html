@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen Recorder</title>
+<style>
+  * { box-sizing: border-box; }
+  body { padding: 4px 16px 24px; max-width: 760px; margin: 0 auto; --accent: #e5484d; }
+  body.local { padding: 0; }
+  body.local > div { display: none; }
+  .head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .big { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .dim { color: var(--text-dim); }
+  .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; margin-bottom: 10px; min-height: 34px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; background: var(--text-faint); }
+  .dot.rec { background: var(--accent); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  button { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 16px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-raised); color: var(--text); cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .err { color: var(--danger); }
+  h2 { font-size: 14px; font-weight: 600; margin: 22px 0 6px; display: flex; justify-content: space-between; gap: 10px; }
+  h2 span { font-weight: 400; color: var(--text-dim); font-size: 13px; }
+  .row { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; color: var(--text-dim); }
+  .note { font-size: 12px; color: var(--warn); margin-left: 8px; }
+  .empty { color: var(--text-dim); font-size: 14px; padding: 8px 0; border-top: 1px solid var(--border); }
+</style>
+</head>
+<body>
+  <div class="head"><span class="big" id="state">–</span><span class="dim" id="sub"></span></div>
+  <div class="bar">
+    <button id="toggle" type="button" disabled>Record</button>
+    <span id="msg" class="dim"></span>
+  </div>
+  <div id="days"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id)
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  const two = (n) => String(n).padStart(2, '0')
+  const clock = (s) => `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(Math.floor(s) % 60)}`
+  const length = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor(s / 60) % 60} min` : s >= 60 ? `${Math.floor(s / 60)} min` : `${s} s`
+  const size = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`
+  const dayName = (d) => new Date(d + 'T12:00').toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })
+
+  let view = null
+  let alive = false
+  let waiting = null
+  let shown = ''
+
+  const syncPreview = async () => {
+    const want = alive && view?.page ? view.page : ''
+    if (want === shown) return
+    try {
+      if (!want) {
+        await dispatcher.preview('')
+        shown = ''
+      } else {
+        const res = await dispatcher.preview(want)
+        shown = res && res.open ? want : ''
+      }
+    } catch (e) {
+      shown = ''
+    }
+    document.body.className = shown ? 'local' : ''
+  }
+
+  const say = (text, bad) => {
+    $('msg').textContent = text
+    $('msg').className = bad ? 'err' : 'dim'
+  }
+
+  const draw = () => {
+    const recording = alive && view?.state === 'recording'
+    if (waiting && alive) {
+      $('sub').textContent = waiting.stop ? 'Saving…' : 'Starting…'
+    } else if (!alive) {
+      $('state').innerHTML = '<span class="dot"></span>Offline'
+      $('sub').textContent = 'Start this worker on the computer you want to record'
+    } else if (recording) {
+      $('state').innerHTML = `<span class="dot rec"></span>${clock(Math.max(0, (Date.now() - new Date(view.started_at).getTime()) / 1000))}`
+      $('sub').textContent = 'Recording'
+    } else {
+      $('state').innerHTML = '<span class="dot"></span>Not recording'
+      $('sub').textContent = view?.folder ? `Saves to ${view.folder}` : ''
+    }
+    $('toggle').textContent = recording ? 'Stop and save' : 'Record'
+    $('toggle').disabled = !alive || !!waiting
+  }
+
+  const drawDays = (recs) => {
+    const days = new Map()
+    for (const r of recs) {
+      const p = r.payload || {}
+      if (!days.has(p.date)) days.set(p.date, [])
+      days.get(p.date).push(p)
+    }
+    $('days').innerHTML = days.size ? [...days.entries()].map(([date, files]) => `
+      <h2>${esc(dayName(date))} <span>${esc(date)} · ${size(files.reduce((n, f) => n + (f.bytes || 0), 0))}</span></h2>
+      ${files.map((f) => `<div class="row"><span>${esc(f.file)}${f.note ? `<span class="note">${esc(f.note)}</span>` : ''}</span><span class="num">${length(f.seconds || 0)}</span><span class="num">${size(f.bytes || 0)}</span></div>`).join('')}`).join('')
+      : '<div class="empty">No recordings yet.</div>'
+  }
+
+  const checkWait = () => {
+    if (waiting && Date.now() - waiting.at > 150000) {
+      waiting = null
+      say('No reply yet. Check recording status before trying again.', true)
+    }
+  }
+
+  const load = async () => {
+    try {
+      const [status, recs, worker] = await Promise.all([
+        dispatcher.records({ kind: 'status', limit: 1 }),
+        dispatcher.records({ kind: 'recording', limit: 60 }),
+        dispatcher.status(),
+      ])
+      view = status[0]?.payload || null
+      alive = !!worker?.local?.alive
+      const pending = waiting
+      if (pending && ((pending.stop && view?.state === 'idle') || (!pending.stop && view?.state === 'recording'))) {
+        waiting = null
+        say('')
+      } else if (pending?.id) {
+        const replies = await dispatcher.records({ kind: 'reply', limit: 5 })
+        const mine = replies.find((r) => (r.payload || {}).reply_to === pending.id)
+        if (mine && pending === waiting) {
+          waiting = null
+          say(mine.payload.text || '', mine.payload.ok === false)
+        }
+      }
+      draw()
+      drawDays(recs)
+      syncPreview()
+    } catch (e) {
+      say(e.message, true)
+    }
+  }
+
+  $('toggle').onclick = async () => {
+    const stop = view?.state === 'recording'
+    say(stop ? 'Saving…' : 'Starting…')
+    const pending = { stop, id: '', at: Date.now() }
+    waiting = pending
+    draw()
+    try {
+      pending.id = (await dispatcher.command(stop ? 'stop' : 'record')).id
+    } catch (e) {
+      if (pending !== waiting) return
+      waiting = null
+      say(e.message, true)
+      draw()
+    }
+  }
+
+  dispatcher.fullView?.(true).catch(() => {})
+  load().finally(() => dispatcher.ready?.())
+  setInterval(() => { if (!document.hidden) load() }, 3000)
+  setInterval(() => { if (!document.hidden) { checkWait(); draw() } }, 1000)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load() })
+</script>
+</body>
+</html>
